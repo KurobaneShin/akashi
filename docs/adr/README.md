@@ -21,3 +21,8 @@
 | [0017](0017-reject-events-without-tool-use-id.md) | Reject events without `tool_use_id` (D13) | Accepted |
 | [0018](0018-bash-reads-by-shell-parser.md) | Reads through Bash: a safe subset by shell parser (D14) | Accepted |
 | [0019](0019-every-tool-classified.md) | Every tool is classified; an unknown tool marks the read set incomplete | Accepted |
+| [0020](0020-mcp-server-go-sdk.md) | `akashi mcp`: two tools on the official Go SDK; the caller comes from `claudecode/toolUseId` | Accepted |
+| [0021](0021-markdown-claims-sqlite-index.md) | A claim is a markdown file; SQLite is its index | Accepted |
+| [0022](0022-project-identity.md) | Project identity: normalized `origin` remote, else the repository root | Accepted |
+| [0023](0023-shadow-mode-by-default.md) | Shadow mode is the default | Accepted |
+| [0024](0024-verification-at-read-time.md) | Verification at read time | Accepted |

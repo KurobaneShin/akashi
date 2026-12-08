@@ -170,7 +170,7 @@ func isExternalTool(name string, localMCPServers []string) bool {
 		return true
 	}
 	server, ok := mcpServer(name)
-	return ok && !slices.Contains(localMCPServers, server)
+	return ok && server != akashiServer && !slices.Contains(localMCPServers, server)
 }
 
 func mcpServer(toolName string) (string, bool) {

@@ -43,12 +43,12 @@ akashi is not another memory. It decides whether a remembered claim still holds,
 
 ## Status
 
-v0.1 is being built in checked milestones ([plan](docs/plan.md)). Today akashi captures read sets; `remember` and `recall` land with milestone 2.
+v0.1 is being built in checked milestones ([plan](docs/plan.md)). akashi captures read sets and serves `remember` / `recall` over MCP, in shadow mode by default.
 
 | Milestone | What | State |
 |---|---|---|
 | 1 | Capture hooks, SQLite core, read set with hashes | Done |
-| 2 | `remember` / `recall` over MCP, verification on read, shadow mode, adversarial test gate | In progress |
+| 2 | `remember` / `recall` over MCP, verification on read, shadow mode, adversarial test gate | Done |
 | 3–5 | Adapters: ai-memory, qmd, graphify (dependency closure, verifiable absence) | Planned |
 | 6 | Evidence runner: a finding is reused only after its repro passes again | Planned |
 | 7 | Shadow-mode metrics from real use | Planned |
@@ -84,6 +84,35 @@ MCP servers whose tools count as local input go in `~/.akashi/config.toml`; ever
 [mcp]
 local = ["qmd", "graphify", "ai-memory"]
 ```
+
+## Remember and recall over MCP
+
+`akashi mcp` is an MCP server on stdio with two tools. Register it under the name `akashi`: ingest treats `mcp__akashi__*` as akashi's own tools, and any other name as an unknown MCP server that quarantines the session.
+
+Claude Code:
+
+```sh
+claude mcp add --scope user akashi -- akashi mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.akashi]
+command = "akashi"
+args = ["mcp"]
+```
+
+- `remember` stores a level 3 claim (`claim_kind`: `local`, `absence`, `finding`, `hypothesis`; `text`; optional `citations` with `path`, `start_line`, `end_line`). Its anchors are the files the session read before the call, with their hashes. It needs the capture hooks above, and it finds the calling session through the `claudecode/toolUseId` request field that Claude Code sends. A client that does not send it (Codex is not checked yet) gets `remember` refused; `recall` still works, without the caller's quarantined claims.
+- `recall` searches the claims of the current repository and re-hashes every anchor before answering: `valid`, `stale` (withheld) or `unverifiable` (served as a labeled hint, with the reason).
+
+akashi starts in shadow mode: `recall` checks and logs what it would serve in the `recall_log` table and answers with one line saying it is in shadow mode. To serve results, set in `~/.akashi/config.toml`:
+
+```toml
+mode = "serve"
+```
+
+Claims are markdown files with frontmatter in `~/.akashi/claims/`; the SQLite database indexes them (FTS5) and holds their anchors.
 
 ## Licence
 

@@ -165,6 +165,7 @@ func TestMCPAllowlistDecidesFromTheRawToolName(t *testing.T) {
 		{"server outside the allowlist", "mcp__github__get_file_contents", allowQMD, "external"},
 		{"prefix of an allowlisted name", "mcp__qmdx__query", allowQMD, "external"},
 		{"tool name without a server separator", "mcp__qmd", allowQMD, "external"},
+		{"akashi's own server", "mcp__akashi__recall", ingest.Options{}, "local"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

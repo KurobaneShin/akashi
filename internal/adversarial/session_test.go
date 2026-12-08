@@ -30,6 +30,7 @@ type hookPayload struct {
 type world struct {
 	t     *testing.T
 	db    *sql.DB
+	home  string
 	spool string
 	opts  ingest.Options
 }
@@ -41,7 +42,8 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return &world{t: t, db: db, spool: t.TempDir()}
+	home := t.TempDir()
+	return &world{t: t, db: db, home: home, spool: filepath.Join(home, "spool")}
 }
 
 func (w *world) ingest() ingest.Stats {
