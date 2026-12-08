@@ -94,7 +94,7 @@ func TestBashReadsEnterTheReadSetOrMarkTheSessionIncomplete(t *testing.T) {
 	repo.commit(map[string]string{"main.go": "package main\n", "util/helper.go": "package util\n"}, time.Now().Add(-time.Hour))
 	safe := w.session("safe", "/elsewhere")
 	output := map[string]any{"stdout": "util/helper.go:1:package util\n"}
-	command := "cd " + repo.dir + " && sed -n 1,5p main.go | head -3 && rg -n package util 2>/dev/null"
+	command := "cd '" + repo.dir + "' && sed -n 1,5p main.go | head -3 && rg -n package util 2>/dev/null"
 	call := safe.call("Bash", map[string]any{"command": command}, output)
 	w.ingest()
 

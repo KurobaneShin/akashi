@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -42,6 +43,9 @@ func largestFixturePayload(b *testing.B) []byte {
 func buildBinary(tb testing.TB) string {
 	tb.Helper()
 	bin := filepath.Join(tb.TempDir(), "akashi")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	out, err := exec.CommandContext(tb.Context(), "go", "build", "-o", bin, ".").CombinedOutput() //nolint:gosec // bin is a path in the test temp dir
 	if err != nil {
 		tb.Fatalf("build: %v\n%s", err, out)

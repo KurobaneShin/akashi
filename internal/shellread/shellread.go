@@ -71,7 +71,7 @@ func (a *analyzer) resolve(p string) (string, bool) {
 }
 
 func isAbs(p string) bool {
-	return filepath.IsAbs(p) || slashpath.IsAbs(p)
+	return filepath.IsAbs(p) || slashpath.IsAbs(filepath.ToSlash(p))
 }
 
 func (a *analyzer) read(p string, listing bool) {
