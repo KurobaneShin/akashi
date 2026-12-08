@@ -63,12 +63,13 @@ func (w *world) appendRaw(agent string, payload []byte) {
 }
 
 type session struct {
-	w     *world
-	agent string
-	id    string
-	cwd   string
-	at    time.Time
-	calls int
+	w        *world
+	agent    string
+	id       string
+	cwd      string
+	at       time.Time
+	calls    int
+	inFlight func()
 }
 
 func (w *world) session(id, cwd string) *session {

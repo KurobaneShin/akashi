@@ -114,7 +114,9 @@ func findCall(ctx context.Context, db *sql.DB, toolUseID string) (call, error) {
 		return call{}, ErrUnknownCall
 	}
 	rows, err := db.QueryContext(ctx, `
-select e.session_id, e.cwd, e.captured_at_ns, s.agent, s.writer_trust, s.read_set_incomplete
+select e.session_id, e.cwd, e.captured_at_ns, s.agent, s.writer_trust,
+  exists (select 1 from events p where p.session_id = e.session_id and p.incomplete_reason <> ''
+    and p.captured_at_ns < e.captured_at_ns)
 from events e join sessions s on s.id = e.session_id
 where e.tool_use_id = ? and e.hook_event = 'PreToolUse' limit 2`, toolUseID)
 	if err != nil {

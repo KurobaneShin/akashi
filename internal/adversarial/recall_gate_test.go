@@ -221,3 +221,57 @@ func TestClaimIsVerifiedAgainstTheReadersCheckout(t *testing.T) {
 		t.Fatalf("checkout whose auth.go differs got the claim:\n%s", out)
 	}
 }
+
+func (k *knowledge) claimIncomplete(sessionID string) bool {
+	k.w.t.Helper()
+	var incomplete bool
+	err := k.w.db.QueryRowContext(k.w.t.Context(), "select read_set_incomplete from claims where session_id = ?", sessionID).Scan(&incomplete)
+	if err != nil {
+		k.w.t.Fatal(err)
+	}
+	return incomplete
+}
+
+func TestUnknownReadBeforeRememberMakesTheClaimNeverValid(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	writer.call("Frobnicate", map[string]any{}, map[string]any{})
+	k.rememberToken(writer, "local")
+	out := k.recallToken(k.w.session("reader", k.repo.dir))
+	if servedValid(out) || !k.claimIncomplete("writer") {
+		t.Fatalf("claim after an unknown read was served as valid:\n%s", out)
+	}
+}
+
+func TestUnknownReadAfterRememberLeavesTheClaimValid(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	writer.inFlight = func() { writer.call("Frobnicate", map[string]any{}, map[string]any{}) }
+	k.rememberToken(writer, "local")
+	if !writer.readSetIncomplete() {
+		t.Fatal("setup: the inline ingest of remember did not see the unknown call captured after it")
+	}
+	if out := k.recallToken(k.w.session("reader", k.repo.dir)); !servedValid(out) || k.claimIncomplete("writer") {
+		t.Fatalf("a read captured after remember tainted the claim:\n%s", out)
+	}
+}
+
+func TestServedHintBeforeRememberMakesTheClaimIncomplete(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	k.rememberToken(writer, "hypothesis")
+	reader := k.w.session("reader", k.repo.dir)
+	if out := k.recallToken(reader); !strings.Contains(out, tokenClaim) {
+		t.Fatalf("setup: hint not served:\n%s", out)
+	}
+	k.readAuth(reader)
+	if res := reader.remember(k.mem, "local", "auth tokens are exactly 32 characters"); res.isErr {
+		t.Fatalf("remember: %s", res.text)
+	}
+	if !k.claimIncomplete("reader") {
+		t.Fatal("claim written after a served hint is complete")
+	}
+}
