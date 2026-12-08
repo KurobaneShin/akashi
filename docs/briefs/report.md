@@ -60,6 +60,101 @@ Also run locally: `GOOS=linux|windows|darwin` × `amd64|arm64` `CGO_ENABLED=0 go
 
 ## Open questions
 
-1. MCP allowlist: should ai-memory and qmd MCP tools count as local? Today every `mcp__*` tool marks the session external, which will quarantine most of the author's sessions.
-2. Ingest timing: run `akashi ingest` from a Stop hook (in the background) to keep the gap between read and hash short, or hash Reads inside the hook (costs about one file read per Read call)?
-3. Older Claude Code versions without `tool_use_id` would collide on `read_set` primary key `(session_id, tool_use_id)`. Current version (2.1.339) sends it; reject such events or key by event id?
+1. ~~MCP allowlist~~: D11, ADR 0015 (brief 0003). Should ai-memory and qmd MCP tools count as local? Today every `mcp__*` tool marks the session external, which will quarantine most of the author's sessions.
+2. ~~Ingest timing~~: D12, ADR 0016 (brief 0003). Run `akashi ingest` from a Stop hook (in the background) to keep the gap between read and hash short, or hash Reads inside the hook (costs about one file read per Read call)?
+3. ~~Events without `tool_use_id`~~: D13, ADR 0017 (brief 0003). Older Claude Code versions without `tool_use_id` would collide on `read_set` primary key `(session_id, tool_use_id)`. Current version (2.1.339) sends it; reject such events or key by event id?
+
+# Report: brief 0003 (close milestone 1 gaps, D11–D14)
+
+Branch `feat/v0.1-m1`, rebased on `origin/main` (b8d8dd9) and pushed with `--force-with-lease`. PR #1 stays draft.
+
+## What changed
+
+| Decision | Code | ADR |
+|---|---|---|
+| D11 MCP allowlist | `internal/config` reads `$AKASHI_HOME/config.toml` (`[mcp] local = [...]`, strict: unknown key or bad TOML fails the ingest); ingest matches `<server>` in `mcp__<server>__<tool>` exactly; no tool part or a second `__` is `external` | 0015 |
+| D12 hash in the hook | `internal/capture` hashes the file of a PostToolUse `Read` (4 MiB cap, dropped if mtime or size changes while hashing) into the envelope `files`; ingest keeps the PreToolUse − 2 s mtime bound; Stop starts a detached `akashi ingest`; `internal/filelock` (`flock`, `LockFileEx`) makes a second ingest exit 0 with a message | 0016, 0010 amended |
+| D13 no `tool_use_id` | rejected to `spool/rejected/`, counted: `ingested N event(s), rejected M (K without tool_use_id)` | 0017 |
+| D14 Bash reads | `internal/shellread` (`mvdan.cc/sh/v3` v3.15.0): safe subset into the read set, anything else sets `sessions.read_set_incomplete` (sticky, at PreToolUse or PostToolUse) | 0018 |
+
+Schema: `read_set` key is now `(session_id, tool_use_id, path)` (a Bash call can read several files); `sessions.read_set_incomplete`. Schema v1 edited in place, no migration: v0.1 is unreleased and no `~/.akashi` database exists.
+
+## Gate output (local, real, at 0e4c8dd)
+
+```
+$ time timeout 15m bash -c 'golangci-lint run ./... && go test -race -count=1 ./... && go run ./tools/nocomment . && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...'
+0 issues.
+ok  	github.com/KurobaneShin/akashi/cmd/akashi	1.428s
+ok  	github.com/KurobaneShin/akashi/internal/adversarial	1.588s
+ok  	github.com/KurobaneShin/akashi/internal/capture	1.039s
+ok  	github.com/KurobaneShin/akashi/internal/config	1.010s
+ok  	github.com/KurobaneShin/akashi/internal/filelock	1.009s
+ok  	github.com/KurobaneShin/akashi/internal/ingest	1.332s
+ok  	github.com/KurobaneShin/akashi/internal/shellread	1.030s
+ok  	github.com/KurobaneShin/akashi/internal/spool	1.009s
+ok  	github.com/KurobaneShin/akashi/internal/store	1.040s
+ok  	github.com/KurobaneShin/akashi/tools/nocomment	1.010s
+No vulnerabilities found.
+real	0m8.449s
+exit 0
+```
+
+`GOOS=windows` and `GOOS=darwin golangci-lint run ./...`: 0 issues each (at 0e4c8dd).
+
+## Hook latency
+
+`go test -run '^$' -bench HookProcess -benchtime 1000x ./cmd/akashi`, whole process spawn to exit, warm page cache, WSL2, Ryzen 9 9950X3D. Three runs after D14 (shell parser linked in):
+
+| Case | p95 (ms) | p50 (ms), first run |
+|---|---|---|
+| fixture (761 B) | 2.28–3.85 | 1.97 |
+| Read 256 KiB file | 3.31–4.68 | 2.81 |
+| Read 4 MiB file | 5.09–8.19 | 5.53 |
+| Stop (starts background ingest) | 2.57–4.73 | 3.10 |
+
+Target < 20 ms: met. The 4 MiB case costs about 2.7 ms more than 256 KiB at p50, which matches one SHA-256 pass over 4 MiB plus the read; on a cold page cache it will be slower (not measured). The Stop benchmark waits until all 1000 background ingests have written their log line before cleanup. `shellread.Analyze` over the 5,377-command sample: p50 4 µs, p99 161 µs, max 900 µs.
+
+## Adversarial gate time
+
+`go test -count=1 ./internal/adversarial`, 3 runs: 1.565–1.594 s with `-race`, 0.136–0.137 s without. Target < 10 s: met.
+
+## Gate tests per decision, with the mutation that fails each
+
+| Decision | Test | Mutations that made the gate fail |
+|---|---|---|
+| D11 | `TestOnlyAllowlistedMCPServersStayLocal` (`qmd` allowlisted; no allowlist; `qmd_evil`; `evil__qmd`; `mcp__qmd`; `mcp__qmd__`; `qmd__evil__query`) | allowlist ignored (all local); allowlist ignored (all external) |
+| D12 | `TestReadSetHashesWhatTheAgentReadNotWhatChangedLater` (read then edited before ingest keeps the read hash; file changed between Pre and Post is NULL) | no mtime bound; no hash in the hook |
+| D13 | `TestEventWithoutToolUseIDNeverReachesTheReadSet` | `tool_use_id` check removed |
+| D14 | `TestBashReadsEnterTheReadSetOrMarkTheSessionIncomplete` (safe `cd && sed -n | head && rg dir`; 7 refused commands at Pre only and at Post only; flag sticky after later safe reads) | incomplete ignored at Pre; at Post; flag not sticky; hook does not hash Bash files; failed `cd` ignored; unknown command accepted |
+
+All 12 mutations failed the gate; each file was restored from HEAD after its run. `TestReadSetRecordsWhatTheAgentReadAtTheCommit` now expects the Bash `cat` in the read set. Stop and lock end to end: `cmd/akashi/stop_test.go` (built binary; lock held → "another akashi ingest is running"; released → event ingested, Stop not spooled).
+
+## Bash sample (D14)
+
+`/tmp/claude-1000/s/455330771929/scratchpad/bash_cmds.txt`, 5,377 commands, cwd `/repo`: 1,725 complete (32%), 3,652 incomplete (68%), measured before the `..`, `cd`-in-`||` and unguarded-`cd` rules (which only add refusals). Top refusals: `python3` 753, non-literal word 616, parse error 500 (mostly the sample's own truncation at the first escaped quote), environment assignment 388, `git` 382, `timeout` 239, unsupported construct 144, `sed` flags (mostly `-i`) 109, `go` 58, stdin filter misuse 58. About 10 real commands, with paths rewritten to `/repo`, are in the `shellread` table tests.
+
+## Decisions
+
+- Ingest keeps the PreToolUse − 2 s mtime bound on top of D12, using the mtime the hook saw: a file edited just before or during the read stays NULL.
+- Stop does not spool its own event (it has no `tool_use_id` and would be counted as rejected).
+- A busy lock makes the new ingest exit 0, no queue and no wait; its events go in with the next Stop or a manual run.
+- Background ingest output goes to `$AKASHI_HOME/ingest.log`, not rotated.
+- Stdin-only filters (`wc`, `cut`, `sort`, `uniq`, `tr`) without file operands, `echo`, output redirects and literal here-documents are accepted: they read no file. Not in the brief's list; needed for real pipelines like `grep ... | head | cut -c1-200`.
+- `rg`/`grep` flags come from explicit tables; any unknown flag is incomplete, because an unknown flag that takes a value would shift the pattern into the path list.
+- Hardening beyond the brief, from security review: a relative path after a `cd` whose failure is not guarded by `&&` is incomplete; a `cd` inside `||` is incomplete; a read operand with `..` is incomplete (kernel resolves `link/..` through the symlink); `~` after `=` or `:` is refused.
+- `shellread` was built by a delegate in its own worktree and cherry-picked (no merge commit); I reviewed it and added the `cd`, `..` and Windows-path fixes.
+
+## Left out, and why
+
+- Windows Bash paths: `shellread` accepts slash-absolute paths, but MSYS paths (`/c/Users/...`) are not mapped to `C:\`; such reads get a NULL hash. Not exercised by the author.
+- `rg` reads `.gitignore` and its config implicitly; those files are not in the read set.
+- The "file changed while hashing" branch has no deterministic test (it needs a write between two `stat` calls).
+- No Bash case in the hook benchmark; parser cost is measured separately (p99 161 µs).
+- No independent review of `capture`, `ingest`, `filelock` and `cmd/akashi` changes beyond the automated security hook; the main session reviews before marking the PR ready.
+
+## Open questions
+
+1. A Bash `curl`, `gh` or `wget` fetches external content but only marks the read set incomplete, not `writer_trust=external`. Should known network commands quarantine the session (D7)?
+2. 68% of real commands are refused, mostly `python3`, `git` and `timeout`. Should `timeout <n> <safe command>` and read-only `git` (`log`, `show`, `diff`) join the subset in milestone 2, or wait for shadow data (milestone 7)?
+3. Same `session_id` in two projects keeps the first `project` (from brief 0002, still open).
+
