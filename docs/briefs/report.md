@@ -101,6 +101,10 @@ exit 0
 
 `GOOS=windows` and `GOOS=darwin golangci-lint run ./...`: 0 issues each (at 0e4c8dd).
 
+## CI (PR #1, run 48129032140, head 4069a6c)
+
+lint (vet, build and golangci-lint for linux, windows, darwin; nocomment; govulncheck): success. `go test -race ./...`: ubuntu success, windows success, macos success on rerun. The first macOS attempt never got a runner (no steps, no runner name) and was cancelled at 15 min, as in brief 0001. The run before it (0e4c8dd) failed on Windows: test binary without `.exe`, `\repo\sub` not seen as absolute after `cd`, and an unquoted Windows path in a gate command; fixed in 415383e.
+
 ## Hook latency
 
 `go test -run '^$' -bench HookProcess -benchtime 1000x ./cmd/akashi`, whole process spawn to exit, warm page cache, WSL2, Ryzen 9 9950X3D. Three runs after D14 (shell parser linked in):
