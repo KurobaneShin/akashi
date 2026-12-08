@@ -52,7 +52,7 @@ func TestReadSetRecordsWhatTheAgentReadAtTheCommit(t *testing.T) {
 	grepResponse := map[string]any{"filenames": []string{"util/helper.go"}}
 	grep := s.call("Grep", map[string]any{"pattern": "package", "path": "util"}, grepResponse)
 	glob := s.call("Glob", map[string]any{"pattern": "**/*.go"}, []string{"main.go", "util/helper.go"})
-	s.call("Bash", map[string]any{"command": "cat main.go"}, "package main\n")
+	bash := s.call("Bash", map[string]any{"command": "cat util/helper.go"}, map[string]any{"stdout": "package util\n"})
 	s.start("Read", map[string]any{"file_path": "missing.go"})
 	w.ingest()
 
@@ -65,10 +65,11 @@ func TestReadSetRecordsWhatTheAgentReadAtTheCommit(t *testing.T) {
 		relRead: {repo.path("main.go"), repo.committedHash("main.go")},
 		absRead: {repo.path("util/helper.go"), repo.committedHash("util/helper.go")},
 		grep:    {repo.path("util"), grepHash[:]},
+		bash:    {repo.path("util/helper.go"), repo.committedHash("util/helper.go")},
 	}
 	got := w.readSet("s1")
 	if len(got) != len(want)+1 {
-		t.Fatalf("read_set has %d rows, want %d (Read, Read, Grep, Glob; no Bash, no failed Read): %v", len(got), len(want)+1, got)
+		t.Fatalf("read_set has %d rows, want %d (Read, Read, Grep, Glob, Bash cat; no failed Read): %v", len(got), len(want)+1, got)
 	}
 	for id, row := range want {
 		if got[id].path != row.path || !bytes.Equal(got[id].hash, row.hash) {

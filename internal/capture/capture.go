@@ -10,6 +10,7 @@ import (
 	slashpath "path"
 	"path/filepath"
 
+	"github.com/KurobaneShin/akashi/internal/shellread"
 	"github.com/KurobaneShin/akashi/internal/spool"
 )
 
@@ -22,8 +23,9 @@ type Hook struct {
 	ToolInput     json.RawMessage `json:"tool_input"`
 }
 
-type readInput struct {
+type toolInput struct {
 	FilePath string `json:"file_path"`
+	Command  string `json:"command"`
 }
 
 func Decode(payload []byte) Hook {
@@ -35,14 +37,30 @@ func Decode(payload []byte) Hook {
 }
 
 func (h Hook) Files() []spool.File {
-	if h.HookEventName != "PostToolUse" || h.ToolName != "Read" {
+	if h.HookEventName != "PostToolUse" || (h.ToolName != "Read" && h.ToolName != "Bash") {
 		return nil
 	}
-	var in readInput
-	if err := json.Unmarshal(h.ToolInput, &in); err != nil || in.FilePath == "" {
+	var in toolInput
+	if err := json.Unmarshal(h.ToolInput, &in); err != nil {
+		return nil
+	}
+	if h.ToolName == "Bash" {
+		return bashFiles(in.Command, h.Cwd)
+	}
+	if in.FilePath == "" {
 		return nil
 	}
 	return []spool.File{Snapshot(Absolute(h.Cwd, in.FilePath))}
+}
+
+func bashFiles(command, cwd string) []spool.File {
+	var files []spool.File
+	for _, read := range shellread.Analyze(command, cwd).Reads {
+		if !read.Listing {
+			files = append(files, Snapshot(read.Path))
+		}
+	}
+	return files
 }
 
 func Absolute(cwd, p string) string {

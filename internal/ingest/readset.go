@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/KurobaneShin/akashi/internal/capture"
+	"github.com/KurobaneShin/akashi/internal/shellread"
 	"github.com/KurobaneShin/akashi/internal/spool"
 )
 
@@ -24,9 +26,13 @@ type readEntry struct {
 type toolInput struct {
 	FilePath string `json:"file_path"`
 	Path     string `json:"path"`
+	Command  string `json:"command"`
 }
 
 func readSet(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, error) {
+	if ev.ToolName == "Bash" {
+		return bashEntries(ctx, db, ev)
+	}
 	if ev.HookEventName != "PostToolUse" {
 		return nil, false, nil
 	}
@@ -67,6 +73,36 @@ func searchEntry(ev event) (readEntry, error) {
 	query := string(ev.ToolInput)
 	seen := sha256.Sum256(ev.ToolResponse)
 	return readEntry{path: root, query: &query, contentHash: seen[:]}, nil
+}
+
+func bashEntries(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, error) {
+	var in toolInput
+	if err := json.Unmarshal(ev.ToolInput, &in); err != nil {
+		return nil, false, fmt.Errorf("%w: Bash input: %w", errMalformed, err)
+	}
+	analysis := shellread.Analyze(in.Command, ev.Cwd)
+	if ev.HookEventName != "PostToolUse" {
+		return nil, analysis.Incomplete, nil
+	}
+	readNotBefore, err := preToolUseTime(ctx, db, ev)
+	if err != nil {
+		return nil, false, err
+	}
+	query := string(ev.ToolInput)
+	seen := sha256.Sum256(ev.ToolResponse)
+	entries := make([]readEntry, 0, len(analysis.Reads))
+	for _, read := range analysis.Reads {
+		if read.Listing || isDir(ev.files, read.Path) {
+			entries = append(entries, readEntry{path: read.Path, query: &query, contentHash: seen[:]})
+			continue
+		}
+		entries = append(entries, readEntry{path: read.Path, contentHash: hookHash(ev.files, read.Path, readNotBefore)})
+	}
+	return entries, analysis.Incomplete, nil
+}
+
+func isDir(files []spool.File, path string) bool {
+	return slices.ContainsFunc(files, func(f spool.File) bool { return f.Path == path && f.Dir })
 }
 
 func hookHash(files []spool.File, path string, readNotBefore *time.Time) []byte {
