@@ -23,6 +23,7 @@ var (
 
 type Options struct {
 	LocalMCPServers []string
+	afterList       func()
 }
 
 type Stats struct {
@@ -55,22 +56,36 @@ type spoolRun struct {
 
 func Run(ctx context.Context, db *sql.DB, spoolDir string, opts Options) (Stats, error) {
 	run := spoolRun{db: db, spoolDir: spoolDir, opts: opts}
-	entries, err := os.ReadDir(spoolDir)
+	for {
+		found, err := run.pass(ctx)
+		if err != nil || found == 0 {
+			return run.stats, err
+		}
+	}
+}
+
+func (r *spoolRun) pass(ctx context.Context) (int, error) {
+	entries, err := os.ReadDir(r.spoolDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return run.stats, nil
+		return 0, nil
 	}
 	if err != nil {
-		return run.stats, fmt.Errorf("list spool: %w", err)
+		return 0, fmt.Errorf("list spool: %w", err)
 	}
+	if r.opts.afterList != nil {
+		r.opts.afterList()
+	}
+	found := 0
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), spool.FileSuffix) {
 			continue
 		}
-		if err := run.process(ctx, entry.Name()); err != nil {
-			return run.stats, err
+		found++
+		if err := r.process(ctx, entry.Name()); err != nil {
+			return found, err
 		}
 	}
-	return run.stats, nil
+	return found, nil
 }
 
 func (r *spoolRun) process(ctx context.Context, name string) error {
