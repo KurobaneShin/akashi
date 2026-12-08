@@ -42,7 +42,7 @@ func copyFixtureSpool(t *testing.T) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dst, entry.Name()), raw, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dst, entry.Name()), raw, 0o600); err != nil { //nolint:gosec // entry names come from the checked-in fixture spool
 			t.Fatal(err)
 		}
 	}

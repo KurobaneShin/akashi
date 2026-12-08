@@ -24,7 +24,7 @@ func largestFixturePayload(b *testing.B) []byte {
 	}
 	var largest []byte
 	for _, file := range files {
-		raw, err := os.ReadFile(file)
+		raw, err := os.ReadFile(file) //nolint:gosec // file comes from globbing the checked-in fixture spool
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func largestFixturePayload(b *testing.B) []byte {
 func buildBinary(b *testing.B) string {
 	b.Helper()
 	bin := filepath.Join(b.TempDir(), "akashi")
-	out, err := exec.CommandContext(b.Context(), "go", "build", "-o", bin, ".").CombinedOutput()
+	out, err := exec.CommandContext(b.Context(), "go", "build", "-o", bin, ".").CombinedOutput() //nolint:gosec // bin is a path in the benchmark temp dir
 	if err != nil {
 		b.Fatalf("build: %v\n%s", err, out)
 	}

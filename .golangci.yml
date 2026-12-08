@@ -12,6 +12,7 @@ linters:
     - contextcheck
     - copyloopvar
     - cyclop
+    - depguard
     - dupl
     - err113
     - errchkjson
@@ -54,6 +55,33 @@ linters:
     - wrapcheck
 
   settings:
+    depguard:
+      rules:
+        core:
+          list-mode: lax
+          files:
+            - "**/internal/**"
+            - "!**/internal/adapter/**"
+          deny:
+            - pkg: github.com/KurobaneShin/akashi/internal/adapter
+              desc: the core never imports an adapter (ADR 0008)
+        adapter:
+          list-mode: lax
+          files:
+            - "**/internal/adapter/**"
+          deny:
+            - pkg: github.com/KurobaneShin/akashi/internal/adapter
+              desc: an adapter never imports another adapter (ADR 0004, ADR 0008)
+        spool:
+          list-mode: lax
+          files:
+            - "**/internal/spool/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/KurobaneShin/akashi/internal
+              desc: the capture hook stays minimal; spool imports no other akashi package
+            - pkg: modernc.org/sqlite
+              desc: the capture hook stays minimal; parsing and storage belong to akashi ingest
     cyclop:
       max-complexity: 8
       package-average: 5.0
@@ -156,10 +184,6 @@ linters:
         linters:
           - revive
         text: "flag-parameter|unused-parameter"
-      - path: _test\.go
-        linters:
-          - gosec
-        text: "G204|G304|G703"
       - path: ^cmd/
         linters:
           - funlen

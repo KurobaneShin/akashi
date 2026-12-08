@@ -21,6 +21,6 @@ Validity layer for coding-agent memory. Go, single binary, cgo-free SQLite.
 
 ## Gate
 
-`golangci-lint run ./... && go test ./... && go run ./tools/nocomment . && govulncheck ./...`
+`timeout 15m bash -c 'golangci-lint run ./... && go test -race ./... && go run ./tools/nocomment . && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...'`
 
 CI repeats lint, vet and build for `GOOS=linux|windows|darwin`. Hook latency: `go test -run '^$' -bench HookProcess -benchtime 1000x ./cmd/akashi` (p95 must stay < 20 ms).
