@@ -25,9 +25,11 @@ create table read_set (
   tool_use_id  text not null,
   tool         text not null,
   path         text not null,
+  kind         text not null check (kind in ('file', 'search')),
   query        text,
   content_hash blob,
-  primary key (session_id, tool_use_id, path)
+  primary key (session_id, tool_use_id, path, kind),
+  check ((kind = 'file') = (query is null))
 ) strict;
 
 create table claims (

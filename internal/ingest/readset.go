@@ -23,6 +23,13 @@ type readEntry struct {
 	contentHash []byte
 }
 
+func (e readEntry) kind() string {
+	if e.query == nil {
+		return "file"
+	}
+	return "search"
+}
+
 type toolInput struct {
 	FilePath string `json:"file_path"`
 	Path     string `json:"path"`

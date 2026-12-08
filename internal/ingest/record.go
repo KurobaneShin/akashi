@@ -21,8 +21,8 @@ insert or ignore into events (id, session_id, hook_event, tool_name, tool_use_id
 values (?, ?, ?, ?, ?, ?)`
 
 const upsertReadSet = `
-insert or replace into read_set (session_id, tool_use_id, tool, path, query, content_hash)
-values (?, ?, ?, ?, ?, ?)`
+insert or replace into read_set (session_id, tool_use_id, tool, path, kind, query, content_hash)
+values (?, ?, ?, ?, ?, ?, ?)`
 
 type observed struct {
 	trust      string
@@ -57,7 +57,7 @@ func recordTx(ctx context.Context, tx *sql.Tx, ev event, obs observed) error {
 	}
 	for _, entry := range obs.reads {
 		_, err = tx.ExecContext(ctx, upsertReadSet,
-			ev.SessionID, ev.ToolUseID, ev.ToolName, entry.path, entry.query, entry.contentHash)
+			ev.SessionID, ev.ToolUseID, ev.ToolName, entry.path, entry.kind(), entry.query, entry.contentHash)
 		if err != nil {
 			return fmt.Errorf("record read set: %w", err)
 		}

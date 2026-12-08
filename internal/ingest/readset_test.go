@@ -2,6 +2,9 @@ package ingest_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -60,5 +63,45 @@ func TestSearchHashIgnoresVolatileResponseFields(t *testing.T) {
 func TestSearchHashIsNullForAnUnknownResponseShape(t *testing.T) {
 	if got := searchHash(t, "Grep", map[string]any{"durationMs": 4}); got != nil {
 		t.Fatalf("content_hash %x for a response without results, want NULL", got)
+	}
+}
+
+func TestFileReadAndListingOfTheSamePathKeepBothEntries(t *testing.T) {
+	db := openStore(t)
+	spoolDir := t.TempDir()
+	dir := t.TempDir()
+	content := []byte("package a\n")
+	file := filepath.Join(dir, "a")
+	if err := os.WriteFile(file, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(file, old, old); err != nil {
+		t.Fatal(err)
+	}
+	call := hookEvent{
+		agent: "claude", SessionID: "s1", Cwd: dir, HookEventName: "PreToolUse", ToolName: "Bash", ToolUseID: "t1",
+		ToolInput: map[string]any{"command": "cat a && ls a"},
+	}
+	at := time.Now()
+	appendEvent(t, spoolDir, call, at)
+	call.HookEventName = "PostToolUse"
+	call.ToolResponse = map[string]any{"stdout": "package a\na\n", "stderr": ""}
+	appendEvent(t, spoolDir, call, at.Add(time.Millisecond))
+	if _, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var fileHash, listingHash []byte
+	err := db.QueryRowContext(t.Context(), `select
+  (select content_hash from read_set where path = ?1 and query is null),
+  (select content_hash from read_set where path = ?1 and query is not null)`, file).Scan(&fileHash, &listingHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(content); !bytes.Equal(fileHash, sum[:]) {
+		t.Fatalf("file entry hash %x, want %x", fileHash, sum)
+	}
+	if listingHash == nil {
+		t.Fatal("listing entry missing or without the output hash")
 	}
 }
