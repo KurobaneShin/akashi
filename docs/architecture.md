@@ -55,16 +55,27 @@ Writer trust is set per session: `external` once any event uses `WebFetch`, `Web
 | `sessions` | agent, project (`cwd`), transcript path, `writer_trust`, `read_set_incomplete` |
 | `events` | one row per hook event: hook name, tool name, `tool_use_id`, `cwd`, capture time |
 | `read_set` | what a session read, keyed by `(session_id, tool_use_id, path, kind)` |
-| `claims` | trust level 1–3, claim kind, body, producer, writer trust, `(store_kind, external_ref)`, `valid_at_ns`, `invalid_at_ns` |
-| `anchors` | the paths and hashes a claim depends on (read set plus graph closure) |
+| `claims` | project identity, session, trust level 1–3, claim kind, body, producer, writer trust and `read_set_incomplete` at write time, commit, `(store_kind, external_ref)`, `valid_at_ns`, `invalid_at_ns` |
+| `anchors` | what a claim depends on: `file`, `search` or `citation` (with line range), path (relative to the repository root when inside it), hash |
+| `claim_text` | FTS5 index of claim bodies (`porter unicode61`) |
+| `recall_log` | every `recall`: mode, session, project, query, and per candidate its verdict and reason |
 | `evidence` | how to re-prove a claim: shell, test or commit |
 | `verdicts` | confirmed, stale, contradicted or unverifiable, per check and commit |
 
-Claims, anchors, evidence and verdicts exist from milestone 1 but are written from milestone 2. Contradiction writes the new claim and sets `invalid_at_ns` on the old one only after resolution; until then both are visible.
+Claims and anchors are written from milestone 2; evidence and verdicts from milestone 6. Contradiction writes the new claim and sets `invalid_at_ns` on the old one only after resolution; until then both are visible.
 
 ## Ports
 
 The core owns validity; adapters own content, search and graph ([ADR 0008](adr/0008-core-owns-validity.md)). Each port has a built-in default ([ADR 0004](adr/0004-ports-with-built-in-defaults.md)). A Go interface for a port appears only when the second real implementation does.
+
+## Remember and recall (milestone 2, built)
+
+`akashi mcp` serves `remember` and `recall` on stdio ([ADR 0020](adr/0020-mcp-server-go-sdk.md)). Each call takes the caller from `_meta["claudecode/toolUseId"]`: the server runs an ingest pass under the lock and looks up that PreToolUse event, which gives session, `cwd` and the read set so far.
+
+- `remember` refuses levels 1 and 2, resolves the project ([ADR 0022](adr/0022-project-identity.md)), takes the read set before the call plus cited lines as anchors, writes `claims/<id>.md` and indexes it ([ADR 0021](adr/0021-markdown-claims-sqlite-index.md)).
+- `recall` selects candidates with FTS5 inside the project, without other sessions' `external` claims, re-hashes every anchor against the caller's checkout and gives each claim `valid`, `stale` or `unverifiable` ([ADR 0024](adr/0024-verification-at-read-time.md)). It logs to `recall_log`; in shadow mode, the default, it serves nothing ([ADR 0023](adr/0023-shadow-mode-by-default.md)). In serve mode, stale claims are withheld, and the files of served valid claims join the caller's read set.
+
+Measured `recall` p95 with 10,000 matching claims and 20 hits re-hashed: 16.5–16.9 ms (target < 100 ms).
 
 ## Lookup (milestone 2 onwards)
 
@@ -92,13 +103,16 @@ flowchart TD
 
 | Path | Contents |
 |---|---|
-| `cmd/akashi` | CLI: `hook`, `ingest`, background ingest on Stop; hook latency benchmark |
+| `cmd/akashi` | CLI: `hook`, `ingest`, `mcp`, background ingest on Stop; hook latency benchmark |
 | `internal/spool` | hook-side append |
 | `internal/capture` | hook-side payload header and file hashing |
 | `internal/shellread` | which files a Bash command reads, or why that is unknown |
 | `internal/config` | `$AKASHI_HOME/config.toml` |
 | `internal/filelock` | ingest lock (`flock`, `LockFileEx`) |
 | `internal/ingest` | spool to SQLite, read set, writer trust |
+| `internal/project` | project identity from the `origin` remote or the repository root |
+| `internal/claims` | remember, recall, read-time verification, markdown claims, the `recall` text |
+| `internal/mcpserver` | MCP tools over `internal/claims`, caller lookup, inline ingest |
 | `internal/adversarial` | adversarial gate (test-only) |
 | `internal/store` | SQLite open (WAL), schema and migration |
 | `tools/nocomment` | ratchet that fails on any code comment that is not a tool directive |
