@@ -11,25 +11,27 @@ type spec struct {
 	run   func(a *analyzer, p *parsed, ps pos)
 }
 
+const grepName = "grep"
+
 var sedPrint = regexp.MustCompile(`^(\d+|\$)(,(\d+|\$|\+\d+))?p$`)
 
 func commands() map[string]spec {
 	lenient := flagSet{lenient: true}
 	return map[string]spec{
-		"cd":   {flags: lenient, run: runCd},
-		"cat":  {flags: lenient, run: runFiles},
-		"head": {flags: headTailFlags(), run: runFiles},
-		"tail": {flags: headTailFlags(), run: runFiles},
-		"sed":  {flags: sedFlags(), run: runSed},
-		"rg":   {flags: rgFlags(), run: runRg},
-		"grep": {flags: grepFlags(), run: runGrep},
-		"ls":   {flags: lenient, run: runLs},
-		"echo": {flags: lenient, run: runNothing},
-		"wc":   {flags: flagSet{short: "lwcmL", long: "lines words bytes chars max-line-length"}, run: runStdinFilter},
-		"cut":  {flags: cutFlags(), run: runStdinFilter},
-		"sort": {flags: sortFlags(), run: runStdinFilter},
-		"uniq": {flags: uniqFlags(), run: runStdinFilter},
-		"tr":   {flags: flagSet{short: "cCdst", long: "complement delete squeeze-repeats truncate-set1"}, run: runTr},
+		"cd":     {flags: lenient, run: runCd},
+		"cat":    {flags: lenient, run: runFiles},
+		"head":   {flags: headTailFlags(), run: runFiles},
+		"tail":   {flags: headTailFlags(), run: runFiles},
+		"sed":    {flags: sedFlags(), run: runSed},
+		"rg":     {flags: rgFlags(), run: runRg},
+		grepName: {flags: grepFlags(), run: runGrep},
+		"ls":     {flags: lenient, run: runLs},
+		"echo":   {flags: lenient, run: runNothing},
+		"wc":     {flags: flagSet{short: "lwcmL", long: "lines words bytes chars max-line-length"}, run: runStdinFilter},
+		"cut":    {flags: cutFlags(), run: runStdinFilter},
+		"sort":   {flags: sortFlags(), run: runStdinFilter},
+		"uniq":   {flags: uniqFlags(), run: runStdinFilter},
+		"tr":     {flags: flagSet{short: "cCdst", long: "complement delete squeeze-repeats truncate-set1"}, run: runTr},
 	}
 }
 
