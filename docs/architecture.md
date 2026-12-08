@@ -42,20 +42,20 @@ Measured p95 of the whole hook process (spawn to exit), warm page cache, three r
 | Edit | `file_path` | null | SHA-256 of `originalFile` after the replacement, or null |
 | MultiEdit, NotebookEdit | the path | null | null |
 
-`read_set.kind` is `file` (query null) or `search`, and is part of the key. Any tool not listed here or in the "shows no file content" class of ADR 0019 sets `read_set_incomplete`.
+`read_set.kind` is `file` (query null) or `search`, and is part of the key. Any tool not listed here, in the "shows no file content" class of ADR 0019, among the containers of [ADR 0026](adr/0026-containers-of-hooked-calls.md) (`REPL`, `Agent`, `Task`), or on a server in `[mcp] no_file_content` ([ADR 0028](adr/0028-mcp-servers-without-file-content.md)) sets `read_set_incomplete`. Read-only `git` enters as a search of the repository ([ADR 0027](adr/0027-bash-wrappers-and-read-only-git.md)). Grok Build tools are mapped onto these classes first ([ADR 0029](adr/0029-grok-build-events.md)).
 
 A file hash is kept only when the mtime the hook saw is older than the PreToolUse capture time minus 2 s. Otherwise it is null and never matches.
 
-Writer trust is set per session: `external` once any event uses `WebFetch`, `WebSearch` or an `mcp__*` tool whose server is not in `[mcp] local` of `$AKASHI_HOME/config.toml` ([ADR 0015](adr/0015-mcp-trust-allowlist.md)), and for every Codex session ([ADR 0007](adr/0007-write-trust-by-level.md)). A Bash command outside the safe subset, a Bash PostToolUse without its PreToolUse, or an unclassified tool sets `read_set_incomplete`. Neither flag ever goes back.
+Writer trust is set per session: `external` once any event uses `WebFetch`, `WebSearch` or an `mcp__*` tool whose server is not in `[mcp] local` of `$AKASHI_HOME/config.toml` ([ADR 0015](adr/0015-mcp-trust-allowlist.md)), and for every Codex session ([ADR 0007](adr/0007-write-trust-by-level.md)). A Bash command outside the safe subset, a Bash PostToolUse without its PreToolUse, or an unclassified tool sets `read_set_incomplete`, and the event records the reason. Neither flag ever goes back.
 
 ## Data model
 
 | Table | Holds |
 |---|---|
 | `sessions` | agent, project (`cwd`), transcript path, `writer_trust`, `read_set_incomplete` |
-| `events` | one row per hook event: hook name, tool name, `tool_use_id`, `cwd`, capture time |
+| `events` | one row per hook event: hook name, tool name, `tool_use_id`, `cwd`, capture time, `incomplete_reason` ([ADR 0025](adr/0025-incompleteness-reason-per-event.md)) |
 | `read_set` | what a session read, keyed by `(session_id, tool_use_id, path, kind)` |
-| `claims` | project identity, session, trust level 1–3, claim kind, body, producer, writer trust and `read_set_incomplete` at write time, commit, `(store_kind, external_ref)`, `valid_at_ns`, `invalid_at_ns` |
+| `claims` | project identity, session, trust level 1–3, claim kind, body, producer, writer trust, and `read_set_incomplete` over the events captured before `remember` ([ADR 0030](adr/0030-claim-completeness-up-to-remember.md)), commit, `(store_kind, external_ref)`, `valid_at_ns`, `invalid_at_ns` |
 | `anchors` | what a claim depends on: `file`, `search` or `citation` (with line range), path (relative to the repository root when inside it), hash |
 | `claim_text` | FTS5 index of claim bodies (`porter unicode61`) |
 | `recall_log` | every `recall`: mode, session, project, query, and per candidate its verdict and reason |

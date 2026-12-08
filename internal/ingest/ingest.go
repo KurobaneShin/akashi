@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/KurobaneShin/akashi/internal/capture"
 	"github.com/KurobaneShin/akashi/internal/spool"
 )
 
@@ -22,14 +23,16 @@ var (
 )
 
 type Options struct {
-	LocalMCPServers []string
-	afterList       func()
+	LocalMCPServers         []string
+	NoFileContentMCPServers []string
+	afterList               func()
 }
 
 type Stats struct {
 	Ingested         int
 	Rejected         int
 	MissingToolUseID int
+	Incomplete       map[string]int
 }
 
 type event struct {
@@ -55,7 +58,7 @@ type spoolRun struct {
 }
 
 func Run(ctx context.Context, db *sql.DB, spoolDir string, opts Options) (Stats, error) {
-	run := spoolRun{db: db, spoolDir: spoolDir, opts: opts}
+	run := spoolRun{db: db, spoolDir: spoolDir, opts: opts, stats: Stats{Incomplete: map[string]int{}}}
 	for {
 		found, err := run.pass(ctx)
 		if err != nil || found == 0 {
@@ -129,12 +132,18 @@ func (r *spoolRun) ingestFile(ctx context.Context, path, id string) error {
 		return err
 	}
 	ev.id = id
-	reads, incomplete, err := readSet(ctx, r.db, ev)
+	reads, reason, err := readSet(ctx, r.db, ev, r.opts)
 	if err != nil {
 		return err
 	}
-	obs := observed{trust: writerTrust(ev, r.opts.LocalMCPServers), reads: reads, incomplete: incomplete}
-	return record(ctx, r.db, ev, obs)
+	obs := observed{trust: writerTrust(ev, r.opts.LocalMCPServers), reads: reads, incompleteReason: reason}
+	if err := record(ctx, r.db, ev, obs); err != nil {
+		return err
+	}
+	if reason != "" {
+		r.stats.Incomplete[reason]++
+	}
+	return nil
 }
 
 func decode(raw []byte) (event, error) {
@@ -146,16 +155,33 @@ func decode(raw []byte) (event, error) {
 	if err := json.Unmarshal(env.Payload, &ev); err != nil {
 		return event{}, fmt.Errorf("%w: %w", errMalformed, err)
 	}
-	if ev.SessionID == "" || ev.HookEventName == "" || (env.Agent != "claude" && env.Agent != "codex") {
-		return event{}, fmt.Errorf("%w: missing session, hook event or agent", errMalformed)
+	if err := ev.validate(env.Agent); err != nil {
+		return event{}, err
 	}
-	if ev.ToolUseID == "" {
-		return event{}, errMissingToolUseID
+	ev.agent = agentOf(env)
+	if ev.agent == "grok" {
+		ev.ToolName, ev.ToolInput = capture.GrokTool(ev.ToolName, ev.ToolInput)
 	}
-	ev.agent = env.Agent
 	ev.capturedAtNs = env.CapturedAtNs
 	ev.files = env.Files
 	return ev, nil
+}
+
+func (ev event) validate(agent string) error {
+	if ev.SessionID == "" || ev.HookEventName == "" || (agent != "claude" && agent != "codex") {
+		return fmt.Errorf("%w: missing session, hook event or agent", errMalformed)
+	}
+	if ev.ToolUseID == "" {
+		return errMissingToolUseID
+	}
+	return nil
+}
+
+func agentOf(env spool.Envelope) string {
+	if env.Agent == "claude" && capture.IsGrok(env.Payload) {
+		return "grok"
+	}
+	return env.Agent
 }
 
 func writerTrust(ev event, localMCPServers []string) string {

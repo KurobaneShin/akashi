@@ -12,13 +12,13 @@ import (
 )
 
 type toolCase struct {
-	name       string
-	tool       string
-	input      map[string]any
-	response   any
-	wantPath   string
-	wantHash   []byte
-	incomplete bool
+	name     string
+	tool     string
+	input    map[string]any
+	response any
+	wantPath string
+	wantHash []byte
+	reason   string
 }
 
 func hashOf(s string) []byte {
@@ -80,11 +80,20 @@ func TestEveryToolEntersTheReadSetOrMarksTheSessionIncomplete(t *testing.T) {
 		{name: "todo list shows no file", tool: "TodoWrite", input: map[string]any{}},
 		{name: "akashi remember", tool: "mcp__akashi__remember", input: map[string]any{}},
 		{name: "akashi recall records its own reads", tool: "mcp__akashi__recall", input: map[string]any{}},
-		{name: "another server named like akashi", tool: "mcp__akashi2__recall", input: map[string]any{}, incomplete: true},
-		{name: "allowlisted local mcp reads files without a path", tool: "mcp__qmd__query", input: map[string]any{}, incomplete: true},
-		{name: "subagent", tool: "Task", input: map[string]any{}, incomplete: true},
-		{name: "web fetch", tool: "WebFetch", input: map[string]any{}, incomplete: true},
-		{name: "unknown tool", tool: "Frobnicate", input: map[string]any{}, incomplete: true},
+		{name: "code mode poll shows no file", tool: "Poll", input: map[string]any{}},
+		{name: "mcp server configured to show no file content", tool: "mcp__hiraishin__hiraishin_status", input: map[string]any{}},
+		{name: "another server named like akashi", tool: "mcp__akashi2__recall", input: map[string]any{}, reason: "mcp server akashi2 may show file content"},
+		{name: "allowlisted local mcp reads files without a path", tool: "mcp__qmd__query", input: map[string]any{}, reason: "mcp server qmd may show file content"},
+		{name: "subagent calls reach the hook with the parent session", tool: "Agent", input: map[string]any{}},
+		{name: "subagent under its former name", tool: "Task", input: map[string]any{}},
+		{name: "code mode calls reach the hook as their own events", tool: "REPL", input: map[string]any{"code": "await $`git fetch -q`; file(p).text()"}},
+		{name: "code mode fetch", tool: "REPL", input: map[string]any{"code": "await fetch('file:///etc/passwd')"}, reason: "repl: code may read outside tool calls: fetch("},
+		{name: "code mode node module", tool: "REPL", input: map[string]any{"code": "const fs = require ('fs')"}, reason: "repl: code may read outside tool calls: require ("},
+		{name: "code mode computed global", tool: "REPL", input: map[string]any{"code": "globalThis['fe'+'tch'](u)"}, reason: "repl: code may read outside tool calls: globalThis["},
+		{name: "code mode constructor escape", tool: "REPL", input: map[string]any{"code": "[].map.constructor('return this')()"}, reason: "repl: code may read outside tool calls: constructor"},
+		{name: "code mode process", tool: "REPL", input: map[string]any{"code": "process.env.HOME"}, reason: "repl: code may read outside tool calls: process."},
+		{name: "web fetch", tool: "WebFetch", input: map[string]any{}, reason: "unclassified tool WebFetch"},
+		{name: "unknown tool", tool: "Frobnicate", input: map[string]any{}, reason: "unclassified tool Frobnicate"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) { checkTool(t, tc) })
@@ -103,15 +112,21 @@ func checkTool(t *testing.T, tc toolCase) {
 	appendEvent(t, spoolDir, call, at)
 	call.HookEventName, call.ToolResponse = "PostToolUse", tc.response
 	appendEvent(t, spoolDir, call, at.Add(time.Millisecond))
-	if _, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{LocalMCPServers: []string{"qmd"}}); err != nil {
+	if _, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{
+		LocalMCPServers: []string{"qmd"}, NoFileContentMCPServers: []string{"hiraishin"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var incomplete bool
-	if err := db.QueryRowContext(t.Context(), "select read_set_incomplete from sessions where id = 's1'").Scan(&incomplete); err != nil {
+	var reasons string
+	err := db.QueryRowContext(t.Context(), `select read_set_incomplete,
+  (select coalesce(group_concat(distinct incomplete_reason), '') from events where incomplete_reason <> '')
+from sessions where id = 's1'`).Scan(&incomplete, &reasons)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if incomplete != tc.incomplete {
-		t.Fatalf("read_set_incomplete %v, want %v", incomplete, tc.incomplete)
+	if incomplete != (tc.reason != "") || reasons != tc.reason {
+		t.Fatalf("read_set_incomplete %v, reasons %q; want reason %q", incomplete, reasons, tc.reason)
 	}
 	rows := readSetRows(t, db)
 	if tc.wantPath == "" {

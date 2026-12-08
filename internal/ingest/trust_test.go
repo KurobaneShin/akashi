@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -142,7 +143,7 @@ func TestMalformedEventIsRejectedNotIngested(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats != (ingest.Stats{Ingested: 1, Rejected: 1}) {
+	if !reflect.DeepEqual(stats, ingest.Stats{Ingested: 1, Rejected: 1, Incomplete: map[string]int{}}) {
 		t.Fatalf("stats %+v", stats)
 	}
 	rejected, err := filepath.Glob(filepath.Join(spoolDir, "rejected", "*.json"))
@@ -200,7 +201,7 @@ func TestEventWithoutToolUseIDIsRejectedAndCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats != (ingest.Stats{Ingested: 1, Rejected: 2, MissingToolUseID: 2}) {
+	if !reflect.DeepEqual(stats, ingest.Stats{Ingested: 1, Rejected: 2, MissingToolUseID: 2, Incomplete: map[string]int{}}) {
 		t.Fatalf("stats %+v, want 1 ingested, 2 rejected without tool_use_id", stats)
 	}
 	var events, reads int

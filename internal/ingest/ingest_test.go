@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/KurobaneShin/akashi/internal/ingest"
@@ -142,7 +143,7 @@ func TestReadSetMatchesTranscriptReadGrepGlob(t *testing.T) {
 			t.Errorf("tool_use %s: read_set %v, transcript %v", id, got[id], w)
 		}
 	}
-	if stats != (ingest.Stats{Ingested: 8}) {
+	if !reflect.DeepEqual(stats, ingest.Stats{Ingested: 8, Incomplete: map[string]int{}}) {
 		t.Errorf("stats %+v, want 8 ingested", stats)
 	}
 	assertSpoolDrained(t, spoolDir)

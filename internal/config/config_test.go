@@ -25,13 +25,13 @@ func TestMissingConfigMeansEveryMCPServerIsExternal(t *testing.T) {
 	}
 }
 
-func TestLoadReadsLocalMCPServers(t *testing.T) {
-	cfg, err := config.Load(writeConfig(t, "[mcp]\nlocal = [\"qmd\", \"ai-memory\"]\n"))
+func TestLoadReadsMCPServerClasses(t *testing.T) {
+	cfg, err := config.Load(writeConfig(t, "[mcp]\nlocal = [\"qmd\", \"ai-memory\"]\nno_file_content = [\"hiraishin\"]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(cfg.MCP.Local, []string{"qmd", "ai-memory"}) {
-		t.Fatalf("local MCP servers %v", cfg.MCP.Local)
+	if !slices.Equal(cfg.MCP.Local, []string{"qmd", "ai-memory"}) || !slices.Equal(cfg.MCP.NoFileContent, []string{"hiraishin"}) {
+		t.Fatalf("local MCP servers %v, no file content %v", cfg.MCP.Local, cfg.MCP.NoFileContent)
 	}
 }
 

@@ -17,17 +17,17 @@ on conflict (id) do update set
   read_set_incomplete = max(read_set_incomplete, excluded.read_set_incomplete)`
 
 const insertEvent = `
-insert or ignore into events (id, session_id, hook_event, tool_name, tool_use_id, cwd, captured_at_ns)
-values (?, ?, ?, ?, ?, ?, ?)`
+insert or ignore into events (id, session_id, hook_event, tool_name, tool_use_id, cwd, captured_at_ns, incomplete_reason)
+values (?, ?, ?, ?, ?, ?, ?, ?)`
 
 const upsertReadSet = `
 insert or replace into read_set (session_id, tool_use_id, tool, path, kind, query, content_hash)
 values (?, ?, ?, ?, ?, ?, ?)`
 
 type observed struct {
-	trust      string
-	reads      []readEntry
-	incomplete bool
+	trust            string
+	reads            []readEntry
+	incompleteReason string
 }
 
 func record(ctx context.Context, db *sql.DB, ev event, obs observed) error {
@@ -46,12 +46,12 @@ func record(ctx context.Context, db *sql.DB, ev event, obs observed) error {
 
 func recordTx(ctx context.Context, tx *sql.Tx, ev event, obs observed) error {
 	_, err := tx.ExecContext(ctx, upsertSession,
-		ev.SessionID, ev.agent, ev.Cwd, ev.TranscriptPath, obs.trust, obs.incomplete, ev.capturedAtNs)
+		ev.SessionID, ev.agent, ev.Cwd, ev.TranscriptPath, obs.trust, obs.incompleteReason != "", ev.capturedAtNs)
 	if err != nil {
 		return fmt.Errorf("record session: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, insertEvent,
-		ev.id, ev.SessionID, ev.HookEventName, ev.ToolName, ev.ToolUseID, ev.Cwd, ev.capturedAtNs)
+		ev.id, ev.SessionID, ev.HookEventName, ev.ToolName, ev.ToolUseID, ev.Cwd, ev.capturedAtNs, obs.incompleteReason)
 	if err != nil {
 		return fmt.Errorf("record event: %w", err)
 	}

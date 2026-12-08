@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/KurobaneShin/akashi/internal/claims"
 	"github.com/KurobaneShin/akashi/internal/config"
 )
@@ -219,5 +221,109 @@ func TestClaimIsVerifiedAgainstTheReadersCheckout(t *testing.T) {
 	}
 	if out := k.recallToken(k.w.session("diverged", diverged.dir)); strings.Contains(out, tokenClaim) {
 		t.Fatalf("checkout whose auth.go differs got the claim:\n%s", out)
+	}
+}
+
+func (k *knowledge) claimIncomplete(sessionID string) bool {
+	k.w.t.Helper()
+	var incomplete bool
+	err := k.w.db.QueryRowContext(k.w.t.Context(), "select read_set_incomplete from claims where session_id = ?", sessionID).Scan(&incomplete)
+	if err != nil {
+		k.w.t.Fatal(err)
+	}
+	return incomplete
+}
+
+func TestUnknownReadBeforeRememberMakesTheClaimNeverValid(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	writer.call("Frobnicate", map[string]any{}, map[string]any{})
+	k.rememberToken(writer, "local")
+	out := k.recallToken(k.w.session("reader", k.repo.dir))
+	if servedValid(out) || !k.claimIncomplete("writer") {
+		t.Fatalf("claim after an unknown read was served as valid:\n%s", out)
+	}
+}
+
+func TestUnknownReadAfterRememberLeavesTheClaimValid(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	writer.inFlight = func() { writer.call("Frobnicate", map[string]any{}, map[string]any{}) }
+	k.rememberToken(writer, "local")
+	if !writer.readSetIncomplete() {
+		t.Fatal("setup: the inline ingest of remember did not see the unknown call captured after it")
+	}
+	if out := k.recallToken(k.w.session("reader", k.repo.dir)); !servedValid(out) || k.claimIncomplete("writer") {
+		t.Fatalf("a read captured after remember tainted the claim:\n%s", out)
+	}
+}
+
+func TestServedHintBeforeRememberMakesTheClaimIncomplete(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	k.rememberToken(writer, "hypothesis")
+	reader := k.w.session("reader", k.repo.dir)
+	if out := k.recallToken(reader); !strings.Contains(out, tokenClaim) {
+		t.Fatalf("setup: hint not served:\n%s", out)
+	}
+	k.readAuth(reader)
+	if res := reader.remember(k.mem, "local", "auth tokens are exactly 32 characters"); res.isErr {
+		t.Fatalf("remember: %s", res.text)
+	}
+	if !k.claimIncomplete("reader") {
+		t.Fatal("claim written after a served hint is complete")
+	}
+}
+
+func TestStaleClaimsRankedFirstDoNotHideAValidOne(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	k.repo.commit(map[string]string{"old.go": "package auth\n\nconst minLength = 16\n"}, time.Now().Add(-time.Hour))
+	old := k.w.session("old", k.repo.dir)
+	old.call("Read", map[string]any{"file_path": k.repo.path("old.go")}, map[string]any{"type": "text"})
+	if res := old.remember(k.mem, "local", "token validation length: token validation checks length 16"); res.isErr {
+		t.Fatalf("remember: %s", res.text)
+	}
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	k.rememberToken(writer, "local")
+	if err := os.WriteFile(k.repo.path("old.go"), []byte("package auth\n\nconst minLength = 32\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := k.w.session("reader", k.repo.dir).mcpCall(k.mem, "recall", map[string]any{"query": "token validation length", "limit": 1})
+	if res.isErr || !servedValid(res.text) || !strings.Contains(res.text, "1 stale claim(s) withheld") {
+		t.Fatalf("the stale claim ranked first hid the valid one:\n%s", res.text)
+	}
+}
+
+func TestRecallFromAnUnhookedCallFailsClosed(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	k.rememberToken(writer, "local")
+	res, err := k.mem.client.CallTool(t.Context(), &mcp.CallToolParams{
+		Name: "recall", Arguments: map[string]any{"query": "token validation length"},
+		Meta: mcp.Meta{"claudecode/toolUseId": "never-hooked"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Fatal("recall served a caller it could not tie to a session, so the served files cannot join its read set")
+	}
+}
+
+func TestRecallSeesClaimsAfterTheRepositoryGainsARemote(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	reader := k.w.session("reader", k.repo.dir)
+	k.recallToken(reader)
+	k.repo.git("remote", "add", "origin", "https://github.com/example/auth.git")
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	k.rememberToken(writer, "local")
+	if out := k.recallToken(reader); !servedValid(out) {
+		t.Fatalf("recall kept the project identity from before the remote:\n%s", out)
 	}
 }

@@ -142,12 +142,36 @@ func (a *analyzer) binary(b *syntax.BinaryCmd, ps pos) {
 }
 
 func (a *analyzer) call(c *syntax.CallExpr, ps pos) {
-	if len(c.Assigns) > 0 {
-		a.fail("environment assignment")
+	args, wrapped, ok := a.callArgs(c)
+	if !ok {
 		return
 	}
-	args, ok := a.words(c.Args)
-	if !ok || len(args) == 0 {
+	if wrapped && args[0] == "cd" {
+		a.fail("unsupported cd")
+		return
+	}
+	a.command(args, ps)
+}
+
+func (a *analyzer) callArgs(c *syntax.CallExpr) (args []string, wrapped, ok bool) {
+	if len(c.Assigns) > 0 && len(c.Args) == 0 {
+		a.fail("environment assignment")
+		return nil, false, false
+	}
+	if !a.assigns(c.Assigns) {
+		return nil, false, false
+	}
+	words, ok := a.words(c.Args)
+	if !ok || len(words) == 0 {
+		return nil, false, false
+	}
+	args, wrapped, ok = a.unwrapAll(words)
+	return args, wrapped || len(c.Assigns) > 0, ok
+}
+
+func (a *analyzer) command(args []string, ps pos) {
+	if args[0] == "git" {
+		a.git(args[1:])
 		return
 	}
 	sp, known := a.cmds[args[0]]

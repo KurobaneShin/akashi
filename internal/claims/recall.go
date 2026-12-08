@@ -14,6 +14,7 @@ const (
 	DefaultRecallLimit = 5
 	MaxRecallLimit     = 20
 	maxQueryTerms      = 32
+	candidateBudget    = 4 * MaxRecallLimit
 )
 
 type RecallInput struct {
@@ -46,9 +47,17 @@ func (s Store) Recall(ctx context.Context, in RecallInput) ([]Checked, error) {
 		return nil, err
 	}
 	files := fileCache{}
-	checked := make([]Checked, len(found))
+	checked := make([]Checked, 0, in.Limit)
+	served := 0
 	for i := range found {
-		checked[i] = Checked{Claim: found[i], Verdict: verify(found[i], files)}
+		if served == in.Limit {
+			break
+		}
+		v := verify(found[i], files)
+		checked = append(checked, Checked{Claim: found[i], Verdict: v})
+		if v.Status != Stale {
+			served++
+		}
 	}
 	return checked, nil
 }
@@ -79,7 +88,7 @@ order by bm25(claim_text)
 limit ?4`
 
 func candidates(ctx context.Context, db *sql.DB, in RecallInput, match string) ([]Claim, error) {
-	rows, err := db.QueryContext(ctx, candidateQuery, match, in.Project, in.SessionID, in.Limit)
+	rows, err := db.QueryContext(ctx, candidateQuery, match, in.Project, in.SessionID, candidateBudget)
 	if err != nil {
 		return nil, fmt.Errorf("search claims: %w", err)
 	}

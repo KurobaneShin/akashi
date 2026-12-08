@@ -43,6 +43,10 @@ type toolResult struct {
 func (s *session) mcpCall(m *memory, tool string, args map[string]any) toolResult {
 	s.w.t.Helper()
 	p := s.start("mcp__akashi__"+tool, args)
+	if s.inFlight != nil {
+		s.inFlight()
+		s.inFlight = nil
+	}
 	res, err := m.client.CallTool(s.w.t.Context(), &mcp.CallToolParams{
 		Name: tool, Arguments: args, Meta: mcp.Meta{"claudecode/toolUseId": p.ToolUseID},
 	})

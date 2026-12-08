@@ -1,14 +1,17 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -159,9 +162,12 @@ func ingestLocked(home string, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	stats, err := ingest.Run(ctx, db, filepath.Join(home, "spool"), ingest.Options{LocalMCPServers: cfg.MCP.Local})
+	stats, err := ingest.Run(ctx, db, filepath.Join(home, "spool"), ingestOptions(cfg))
 	fmt.Printf("ingested %d event(s), rejected %d (%d without tool_use_id)\n",
 		stats.Ingested, stats.Rejected, stats.MissingToolUseID)
+	for _, line := range topReasons(stats.Incomplete, 5) {
+		fmt.Println(line)
+	}
 	if err != nil {
 		err = fmt.Errorf("ingest: %w", err)
 	}
@@ -191,7 +197,7 @@ func runMCP() error {
 		return fmt.Errorf("store: %w", err)
 	}
 	srv := &mcpserver.Server{
-		Home: home, Mode: cfg.Mode, Ingest: ingest.Options{LocalMCPServers: cfg.MCP.Local},
+		Home: home, Mode: cfg.Mode, Ingest: ingestOptions(cfg),
 		Store: claims.Store{DB: db, Dir: filepath.Join(home, "claims")}, Cwd: cwd,
 	}
 	err = srv.MCP().Run(ctx, &mcp.StdioTransport{})
@@ -199,4 +205,20 @@ func runMCP() error {
 		err = fmt.Errorf("serve: %w", err)
 	}
 	return errors.Join(err, db.Close())
+}
+
+func ingestOptions(cfg config.Config) ingest.Options {
+	return ingest.Options{LocalMCPServers: cfg.MCP.Local, NoFileContentMCPServers: cfg.MCP.NoFileContent}
+}
+
+func topReasons(counts map[string]int, n int) []string {
+	reasons := slices.Collect(maps.Keys(counts))
+	slices.SortFunc(reasons, func(a, b string) int {
+		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
+	})
+	lines := make([]string, 0, min(n, len(reasons)))
+	for _, reason := range reasons[:min(n, len(reasons))] {
+		lines = append(lines, fmt.Sprintf("incomplete: %d event(s): %s", counts[reason], reason))
+	}
+	return lines
 }
