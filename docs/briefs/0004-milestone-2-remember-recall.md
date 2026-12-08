@@ -4,7 +4,24 @@ Base: branch `feat/v0.1-m2` criada de `origin/feat/v0.1-m1` (PR #1). Se o PR #1 
 
 Fontes: `docs/plan.md` (marco 2), `docs/architecture.md`, ADRs 0001–0018, e `docs/research/2026-12-08-design-grilling.md` seções 3.4, 4, 4.3, 5 e 7. Leia por seção.
 
-## Escopo
+## Parte A: correções do code review do PR #1 (na `feat/v0.1-m1`, antes do marco 2)
+
+Para cada item: teste de comportamento que falha antes e passa depois; commit por item; push na `feat/v0.1-m1`.
+
+1. **(importante) DSN do SQLite** — `internal/store/store.go:21` monta `"file:" + path + "?..."` por concatenação. Path com `#` abre outro arquivo (reproduzido: `a#b/akashi.db` cria `a` no diretório pai); `%41` falha com "unable to open database file (14)". Monte com `url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: ...}` e teste com `#`, `%`, `?` e espaço no caminho, inclusive caminho Windows.
+2. **(importante) Tools que mostram conteúdo e não entram no read_set** — `internal/ingest/readset.go:46` devolve `nil, false, nil` para tudo fora de Read/Grep/Glob/Bash. Edit/Write (o resultado mostra conteúdo), NotebookRead e MCP local (qmd, graphify, ai-memory) leem arquivos sem marcar a sessão. Fail closed: tool desconhecida ou que mostra conteúdo sem caminho verificável marca `read_set_incomplete`; registre explicitamente as que tiverem caminho. Atualize ADR 0018 ou crie um novo.
+3. **(importante) Hash de Grep/Glob/Bash-diretório sobre o JSON cru** — `readset.go:74` e `:92` hasheiam o `tool_response` inteiro, que tem campos voláteis (`durationMs` no fixture). Hash de uma projeção canônica (`filenames`, `content`, `numFiles`; para Bash, a saída) sem campos de tempo. Teste: mesma busca com `durationMs` diferente dá o mesmo hash.
+4. **(menor) Ingest pulado não reprocessa** — `cmd/akashi/main.go:132`: com a trava ocupada, o ingest novo sai e eventos que chegaram depois da listagem ficam no spool até outro Stop. O dono da trava re-lista o spool e repete até uma passada sem eventos antes de soltar a trava.
+5. **(menor) Chave do read_set colide** — `readset.go:99`: `cat a && ls a` grava as duas leituras com a mesma chave e a listagem sobrescreve o hash do arquivo. Inclua o tipo da leitura na chave ou preserve a entrada de arquivo.
+6. **(menor) Hook sem teto de arquivos por evento** — `internal/capture/capture.go:56`: `cat f1 … f200` hasheia até 200 × 4 MiB no caminho do agente. Teto de arquivos e de bytes por evento (o resto vai NULL, fail closed) e um caso multi-arquivo no benchmark do hook; p95 continua < 20 ms.
+7. **(menor, verificar) cwd do Bash** — `readset.go:83`: caminho relativo e `cd` são resolvidos pelo cwd do PostToolUse. Se o payload trouxer o cwd depois do `cd`, `cd sub && cat x` vira `sub/sub/x`. Capture um evento real de Bash com `cd` (sessão headless barata, como no brief 0001), use o cwd do PreToolUse do mesmo `tool_use_id` se for o caso, e guarde o fixture.
+8. **gosec em testes** — a correção 2 do brief 0002 não foi aplicada: `.golangci.yml` ainda exclui `gosec` G204/G304/G703 por caminho em `_test.go`. Remova a exclusão e use `//nolint:gosec // <motivo>` linha a linha.
+
+Ao terminar a Parte A: gate verde, push, atualize a descrição do PR #1 com o que mudou. Não espere o CI.
+
+## Parte B: marco 2
+
+### Escopo
 
 1. **`akashi mcp`** (stdio) com duas tools. Antes de desenhar a interface, pesquise como `modelcontextprotocol/go-sdk` e `github/github-mcp-server` definem tools, schemas e erros, e cite no ADR.
    - `remember`: grava uma afirmação com `claim_kind` (`local`, `absence`, `finding`, `hypothesis`), texto, citações (`path` + faixa de linhas) e a sessão de origem. O read_set da sessão vira as âncoras. Agente só grava Nível 3 (D7). `writer_trust` vem da sessão (D11).
