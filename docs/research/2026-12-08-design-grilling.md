@@ -13,6 +13,8 @@ Status: rascunho para grilling. Fonte: proposta original (métricas QACST, 3 ní
 | D5 | Núcleo, hooks e adapters em Go: binário estático, cross-compile Linux/Windows/macOS, SQLite sem cgo (modernc.org/sqlite). Motivo: hook de captura com p95 < 20 ms (seção 4.4). | 2026-12-08 |
 | D6 | v0.1 inclui tudo (qmd, graphify, evidence runner, cache de execução), em marcos com check (seção 8). | 2026-12-08 |
 | D7 | Escrita por nível: Nível 1 só do runner da ferramenta; Nível 2 só por promoção (evidence runner passa no commit atual ou `approve` humano); Nível 3 qualquer agente. Sessão que leu input externo grava com `writer_trust=external`, em quarentena (mesma sessão e projeto) até promoção. Segundo agente não promove. | 2026-12-08 |
+| D8 | Avaliação em duas camadas. (1) Gates determinísticos com tolerância zero para os riscos críticos da seção 7 (stale nunca servido, outro projeto nunca reutilizado, quarentena `external` respeitada, escrita não confiável rejeitada). (2) Gate estatístico de não inferioridade, pareado e pré-registrado: v0.1 com δ = 10 pp, ~100 pares × k = 3 runs; v1.0 com δ = 5 pp, ~370 pares. Premissas do cálculo (sucesso base 70%, 15% de pares discordantes; unilateral, α = 0,05, poder 80%) são medidas num piloto antes. Benchmark de **sequências** de tarefas reconstruídas de commits reais (commit pai + mensagem/PR como enunciado + testes do commit como sucesso). Medir também a taxa de adoção de afirmação errada injetada contra o baseline. | 2026-12-08 |
+| D9 | Cache de execução = `akashi run -- <cmd>`. Chave: hash da árvore git (mais hash do diff se a árvore estiver suja) + comando + versões das ferramentas + allowlist de env. Só comandos numa allowlist por projeto e sem cache nativo (`govulncheck` com versão do banco de vulnerabilidades na chave, `tsc`, vitest, e2e com versões de serviço declaradas). Mesma chave com exit code diferente marca o comando como não determinístico e o tira do cache. Nível 1 só do que o akashi executou (D7). Ganho principal: compartilhar resultado entre worktrees no mesmo commit. Sem globs declarados nem rastreio de arquivos na v0.1. Evidência: 5.377 chamadas Bash em 546 jobs do hiraishin, ~68% exploração (grep/rg/cat/sed/head/ls), ~8% checks e builds, quase todos com cache nativo (`go help test` já reusa resultado só se arquivos e env lidos não mudaram). Por isso o cache de execução vira o último marco, com escopo mínimo. | 2026-12-08 |
 
 Consequência de D1–D3: o produto não é um "cache com memória". Recuperação (qmd), estrutura (graphify) e memória (ai-memory, mem0, Zep) já existem. O que falta no ecossistema é a **camada de validade**: proveniência, read_set, invalidação e nível de confiança por afirmação. Posicionamento proposto: "a camada de invalidação que falta às memórias de agentes".
 
@@ -279,8 +281,8 @@ Tudo entra na v0.1. Para não virar um big bang, a v0.1 é montada em marcos, ca
 | 4 | Adapter qmd | Mesma suíte passa; `qmd bench` mede Precision@1 |
 | 5 | Adapter graphify: fecho de dependências e ausência verificável | Testes dos cenários da seção 7 com e sem grafo |
 | 6 | Evidence runner: repro de achados, shell check, teste | Achado com repro quebrada vira stale |
-| 7 | Cache de execução para o que não tem cache nativo (ver pergunta aberta 10) | Mesmo fingerprint = hit; dependência mudou = miss |
-| 8 | Shadow + painel de métricas + testes adversariais da seção 7 | Relatório de false hit, stale e adoção de erro injetado |
+| 7 | Shadow + painel de métricas + testes adversariais da seção 7 + gates de D8 | Relatório de false hit, stale e adoção de erro injetado; gate estatístico de D8 |
+| 8 | Cache de execução mínimo (D9): `akashi run` com chave pelo tree inteiro | Mesma árvore = hit; qualquer arquivo mudou = miss; exit code divergente = não determinístico |
 
 Risco aceito: mais superfície antes de saber se o básico dá ganho. Mitigação: shadow por padrão e marcos com check.
 
@@ -291,11 +293,11 @@ Risco aceito: mais superfície antes de saber se o básico dá ganho. Mitigaçã
 3. ~~Relação com o ai-memory?~~ Respondido em D4.
 8. ~~Linguagem?~~ Respondido em D5.
 9. Nome (hiraishin teve shortlist de nomes de anime).
-10. Cache de execução: o que cachear além do que a ferramenta já cacheia (GOCACHE, `go test`, golangci-lint, Turborepo)?
+10. ~~O que o cache de execução guarda?~~ D9.
 4. ~~Quem grava em cada nível?~~ D7.
 5. ~~Quem promove do 3 ao 2?~~ D7.
 6. Que operações entram na primeira versão?
-7. Qual a margem de não inferioridade aceitável e quantas tarefas cabem no benchmark?
+7. ~~Margem de não inferioridade?~~ D8.
 
 ## 10. Prior art
 
