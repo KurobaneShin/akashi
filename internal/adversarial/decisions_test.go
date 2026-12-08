@@ -126,6 +126,12 @@ func TestBashReadsEnterTheReadSetOrMarkTheSessionIncomplete(t *testing.T) {
 			s := w.session("s1", repo.dir)
 			s.start("Bash", map[string]any{"command": command})
 			w.ingest()
+			postOnly := w.session("post-only", repo.dir)
+			postOnly.emit("PostToolUse", hookPayload{ToolName: "Bash", ToolUseID: "post-only", ToolInput: map[string]any{"command": command}})
+			w.ingest()
+			if !postOnly.readSetIncomplete() {
+				t.Fatalf("%q seen only at PostToolUse did not mark the read set incomplete", command)
+			}
 			s.call("Read", map[string]any{"file_path": "main.go"}, nil)
 			s.call("Bash", map[string]any{"command": "cat main.go"}, map[string]any{"stdout": "package main\n"})
 			w.ingest()
