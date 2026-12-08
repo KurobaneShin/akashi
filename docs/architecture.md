@@ -27,7 +27,7 @@ The hook is on the agent's critical path, so it does the least possible work: re
 
 On PostToolUse of `Read`, and of a `Bash` command in the safe subset ([ADR 0018](adr/0018-bash-reads-by-shell-parser.md)), the hook hashes each file the call read and puts path, SHA-256 and mtime in `files` ([ADR 0016](adr/0016-hash-reads-in-the-hook.md)). Files over 4 MiB, or whose mtime or size changes while being hashed, get no hash. On `Stop` the hook starts `akashi ingest` as a detached process and spools nothing.
 
-Measured p95 of the whole hook process (spawn to exit), warm page cache: 2.3 ms for a fixture payload, 4.6 ms for a 256 KiB Read, 6.7 ms for a 4 MiB Read, 3.8 ms for Stop, against a 20 ms target. Reproduce with `go test -run '^$' -bench HookProcess -benchtime 1000x ./cmd/akashi`.
+Measured p95 of the whole hook process (spawn to exit), warm page cache, three runs: 2.3–3.9 ms for a fixture payload, 3.3–4.7 ms for a 256 KiB Read, 5.1–8.2 ms for a 4 MiB Read, 2.6–4.7 ms for Stop, against a 20 ms target. Reproduce with `go test -run '^$' -bench HookProcess -benchtime 1000x ./cmd/akashi`.
 
 `akashi ingest` runs off the critical path, holding `$AKASHI_HOME/ingest.lock` so two ingests never run together. Per spool file, in one transaction: upsert the session, insert the event (idempotent on the file name), and for a PostToolUse of `Read`, `Grep`, `Glob` or `Bash` write its `read_set` rows. The file is then removed. A file that does not parse, or an event without `tool_use_id` ([ADR 0017](adr/0017-reject-events-without-tool-use-id.md)), moves to `spool/rejected/` and is counted.
 

@@ -20,7 +20,7 @@ Milestone 1 hashed a read file during `akashi ingest`, and only if the file had 
 
 ## Consequences
 
-- The hook now parses the payload header and reads the file once. Measured hook p95: 4.6 ms for a 256 KiB Read, 6.7 ms for a 4 MiB Read (warm page cache), 3.8 ms for Stop; the target stays < 20 ms.
+- The hook now parses the payload header and reads the file once. Measured hook p95 over three runs, with the shell parser linked in: 3.3–4.7 ms for a 256 KiB Read, 5.1–8.2 ms for a 4 MiB Read (warm page cache), 2.6–4.7 ms for Stop; the target stays < 20 ms.
 - The `AGENTS.md` rule "parsing and hashing belong to `akashi ingest`" changes: the hook may parse the payload header and hash the files a tool call read; trust, read set and storage stay in ingest.
 - Spool events captured before this change carry no `files`; their reads get `NULL`.
 - A Stop that finds an ingest running does not queue another one; the events are ingested by the next Stop or a manual `akashi ingest`.
