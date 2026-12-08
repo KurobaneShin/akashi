@@ -22,7 +22,7 @@ func (a *analyzer) literal(w *syntax.Word) (string, bool) {
 	var sb strings.Builder
 	for i, part := range w.Parts {
 		s, ok := literalPart(part)
-		if !ok || (i == 0 && startsWithTilde(part)) {
+		if !ok || startsWithTilde(part, i) {
 			a.fail("non-literal word")
 			return "", false
 		}
@@ -31,9 +31,9 @@ func (a *analyzer) literal(w *syntax.Word) (string, bool) {
 	return sb.String(), true
 }
 
-func startsWithTilde(part syntax.WordPart) bool {
+func startsWithTilde(part syntax.WordPart, index int) bool {
 	lit, ok := part.(*syntax.Lit)
-	return ok && strings.HasPrefix(lit.Value, "~")
+	return ok && ((index == 0 && strings.HasPrefix(lit.Value, "~")) || strings.Contains(lit.Value, "=~") || strings.Contains(lit.Value, ":~"))
 }
 
 func literalPart(part syntax.WordPart) (string, bool) {
