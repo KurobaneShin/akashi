@@ -51,7 +51,7 @@ func TestMigrationKeepsCaptureDataFromEitherV1(t *testing.T) {
 			t.Cleanup(func() { _ = db.Close() })
 			got := scalar(t, db, `select (select user_version from pragma_user_version) || '|' ||
   (select read_set_incomplete from sessions where id = 's1') || '|' ||
-  (select count(*) from events where session_id = 's1' and incomplete_reason = '') || '|' ||
+  (select count(*) from events where session_id = 's1' and incomplete_reason = 'incomplete before schema v2') || '|' ||
   (select count(*) from read_set where session_id = 's1') || '|' ||
   (select count(*) from claim_text) || '|' || (select count(*) from recall_log)`)
 			if got != "2|1|1|1|0|0" {

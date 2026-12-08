@@ -14,3 +14,6 @@ drop table sessions;
 alter table sessions_v2 rename to sessions;
 
 alter table events add column incomplete_reason text not null default '';
+
+update events set incomplete_reason = 'incomplete before schema v2'
+where session_id in (select id from sessions where read_set_incomplete = 1);
