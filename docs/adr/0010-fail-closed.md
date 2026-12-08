@@ -18,4 +18,6 @@ When in doubt, akashi reports a miss and the agent does the work again. Concrete
 
 ## Consequences
 
-Milestone 1 hashes a file read only when the file's mtime is older than the PreToolUse capture time minus a 2 s slack (coarse filesystem clocks). If the file changed after the read, if no PreToolUse event bounds the read, or if the file changes while being hashed, the hash is `NULL`. Running `akashi ingest` late therefore loses hashes for files edited since; it never records a wrong one.
+A read file is hashed in the hook, right after the read ([0016](0016-hash-reads-in-the-hook.md)). The hash is `NULL` when the file is over 4 MiB, when its mtime or size changes while being hashed, when no PreToolUse event bounds the read, or when the file's mtime is not older than the PreToolUse capture time minus a 2 s slack (coarse filesystem clocks). Editing a file after the read no longer loses its hash; a file that changed around the read never gets one.
+
+An event without `tool_use_id` is rejected and counted ([0017](0017-reject-events-without-tool-use-id.md)). A Bash command akashi cannot prove read-only within its safe subset marks the session's read set incomplete ([0018](0018-bash-reads-by-shell-parser.md)).

@@ -15,7 +15,7 @@ Validity layer for coding-agent memory. Go, single binary, cgo-free SQLite.
 - No code comments. Allowed: tool directives (`//go:`, `//nolint:<linter> // <reason>`), generated files. The why goes in names, tests, commits or ADRs. `tools/nocomment` enforces it.
 - Strict lint with no backlog. Exceptions only as `//nolint:<linter> // <reason>`.
 - Fail closed (ADR 0010): unknown hash is NULL, never a guess.
-- The capture hook stays minimal: stdin to spool, exit 0, no stdout. Parsing and hashing belong to `akashi ingest`.
+- The capture hook stays minimal: stdin to spool, exit 0, no stdout. It may hash the files a tool call read (ADR 0016); trust, read set and storage belong to `akashi ingest`.
 - A port interface exists only with two real implementations (ADR 0004).
 - No AI attribution in commits, PRs, issues or code.
 

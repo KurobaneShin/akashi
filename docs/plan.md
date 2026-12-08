@@ -56,5 +56,5 @@ Milestone 0 uses the author's local data and runs in the author's session, not i
 2. ~~Execution cache scope?~~ [ADR 0013](adr/0013-minimal-execution-cache.md).
 3. Which operations enter the first version?
 4. ~~Non-inferiority margin and benchmark size?~~ Only if claimed in public ([ADR 0012](adr/0012-evaluation-gate-and-passive-measurement.md)).
-5. Reads through `Bash` (`cat`, `rg`, `sed -n`) are captured as events but not in the read set. A claim built on them has an incomplete read set. Milestone 2 must either refuse such claims or treat the session as opaque.
-6. Which MCP servers count as local (ai-memory, qmd) rather than external? Today all `mcp__*` tools are external.
+5. ~~Reads through `Bash`?~~ Safe subset by shell parser; anything else marks the session `read_set_incomplete` ([ADR 0018](adr/0018-bash-reads-by-shell-parser.md)).
+6. ~~Which MCP servers count as local?~~ Allowlist in `config.toml` ([ADR 0015](adr/0015-mcp-trust-allowlist.md)).

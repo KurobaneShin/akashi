@@ -16,12 +16,20 @@ Claude Code (`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`) use th
 {
   "hooks": {
     "PreToolUse":  [{"hooks": [{"type": "command", "command": "akashi hook claude"}]}],
-    "PostToolUse": [{"hooks": [{"type": "command", "command": "akashi hook claude"}]}]
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "akashi hook claude"}]}],
+    "Stop":        [{"hooks": [{"type": "command", "command": "akashi hook claude"}]}]
   }
 }
 ```
 
-The hook only appends each event to `~/.akashi/spool` (override with `AKASHI_HOME`). `akashi ingest` moves the spool into `~/.akashi/akashi.db` and records each session's read set and writer trust.
+The hook appends each tool event to `~/.akashi/spool` (override with `AKASHI_HOME`), with the SHA-256 of any file a `Read` or a safe Bash command read. On `Stop` it starts `akashi ingest` in the background, which moves the spool into `~/.akashi/akashi.db` and records each session's read set and writer trust. Its output goes to `~/.akashi/ingest.log`; `akashi ingest` also runs by hand.
+
+MCP servers whose tools count as local input go in `~/.akashi/config.toml`; every other `mcp__*` tool quarantines the session:
+
+```toml
+[mcp]
+local = ["qmd", "graphify", "ai-memory"]
+```
 
 ## Licence
 

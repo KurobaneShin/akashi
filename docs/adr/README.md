@@ -16,3 +16,7 @@
 | [0012](0012-evaluation-gate-and-passive-measurement.md) | v0.1 evaluation is a test gate plus passive measurement (D8) | Accepted |
 | [0013](0013-minimal-execution-cache.md) | Minimal execution cache: `akashi run` keyed by the whole tree (D9) | Accepted |
 | [0014](0014-agent-text-ablation.md) | Text for agents is checked with the agent-text-ablation harness (D10) | Accepted |
+| [0015](0015-mcp-trust-allowlist.md) | MCP trust by allowlist in the user config (D11) | Accepted |
+| [0016](0016-hash-reads-in-the-hook.md) | Hash read files in the hook; ingest from the Stop hook (D12) | Accepted |
+| [0017](0017-reject-events-without-tool-use-id.md) | Reject events without `tool_use_id` (D13) | Accepted |
+| [0018](0018-bash-reads-by-shell-parser.md) | Reads through Bash: a safe subset by shell parser (D14) | Accepted |
