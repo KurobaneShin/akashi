@@ -71,8 +71,41 @@ func searchEntry(ev event) (readEntry, error) {
 		root = capture.Absolute(ev.Cwd, in.Path)
 	}
 	query := string(ev.ToolInput)
-	seen := sha256.Sum256(ev.ToolResponse)
-	return readEntry{path: root, query: &query, contentHash: seen[:]}, nil
+	return readEntry{path: root, query: &query, contentHash: responseHash(ev.ToolName, ev.ToolResponse)}, nil
+}
+
+type searchResult struct {
+	Filenames []string `json:"filenames"`
+	Content   string   `json:"content"`
+	NumFiles  *int     `json:"numFiles"`
+}
+
+type shellOutput struct {
+	Stdout *string `json:"stdout"`
+	Stderr string  `json:"stderr"`
+}
+
+func responseHash(toolName string, response json.RawMessage) []byte {
+	var projection any
+	if toolName == "Bash" {
+		var out shellOutput
+		if json.Unmarshal(response, &out) != nil || out.Stdout == nil {
+			return nil
+		}
+		projection = out
+	} else {
+		var out searchResult
+		if json.Unmarshal(response, &out) != nil || out.NumFiles == nil {
+			return nil
+		}
+		projection = out
+	}
+	canonical, err := json.Marshal(projection)
+	if err != nil {
+		return nil
+	}
+	sum := sha256.Sum256(canonical)
+	return sum[:]
 }
 
 func bashEntries(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, error) {
@@ -89,11 +122,11 @@ func bashEntries(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, 
 		return nil, false, err
 	}
 	query := string(ev.ToolInput)
-	seen := sha256.Sum256(ev.ToolResponse)
+	seen := responseHash(ev.ToolName, ev.ToolResponse)
 	entries := make([]readEntry, 0, len(analysis.Reads))
 	for _, read := range analysis.Reads {
 		if read.Listing || isDir(ev.files, read.Path) {
-			entries = append(entries, readEntry{path: read.Path, query: &query, contentHash: seen[:]})
+			entries = append(entries, readEntry{path: read.Path, query: &query, contentHash: seen})
 			continue
 		}
 		entries = append(entries, readEntry{path: read.Path, contentHash: hookHash(ev.files, read.Path, readNotBefore)})

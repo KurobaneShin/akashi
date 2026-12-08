@@ -3,7 +3,6 @@ package adversarial_test
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -98,11 +97,7 @@ func TestBashReadsEnterTheReadSetOrMarkTheSessionIncomplete(t *testing.T) {
 	call := safe.call("Bash", map[string]any{"command": command}, output)
 	w.ingest()
 
-	seen, err := json.Marshal(output)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outputHash := sha256.Sum256(seen)
+	outputHash := sha256.Sum256([]byte(`{"stdout":"util/helper.go:1:package util\n","stderr":""}`))
 	got := w.bashRows("safe", call)
 	if len(got) != 2 || !bytes.Equal(got[repo.path("main.go")], repo.committedHash("main.go")) ||
 		!bytes.Equal(got[repo.path("util")], outputHash[:]) {

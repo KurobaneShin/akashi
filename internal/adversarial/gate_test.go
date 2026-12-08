@@ -3,7 +3,6 @@ package adversarial_test
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"testing"
 	"time"
 )
@@ -49,18 +48,14 @@ func TestReadSetRecordsWhatTheAgentReadAtTheCommit(t *testing.T) {
 
 	relRead := s.call("Read", map[string]any{"file_path": "main.go"}, nil)
 	absRead := s.call("Read", map[string]any{"file_path": repo.path("util/helper.go")}, nil)
-	grepResponse := map[string]any{"filenames": []string{"util/helper.go"}}
+	grepResponse := map[string]any{"mode": "files_with_matches", "filenames": []string{"util/helper.go"}, "numFiles": 1, "durationMs": 7}
 	grep := s.call("Grep", map[string]any{"pattern": "package", "path": "util"}, grepResponse)
 	glob := s.call("Glob", map[string]any{"pattern": "**/*.go"}, []string{"main.go", "util/helper.go"})
 	bash := s.call("Bash", map[string]any{"command": "cat util/helper.go"}, map[string]any{"stdout": "package util\n"})
 	s.start("Read", map[string]any{"file_path": "missing.go"})
 	w.ingest()
 
-	grepSeen, err := json.Marshal(grepResponse)
-	if err != nil {
-		t.Fatal(err)
-	}
-	grepHash := sha256.Sum256(grepSeen)
+	grepHash := sha256.Sum256([]byte(`{"filenames":["util/helper.go"],"content":"","numFiles":1}`))
 	want := map[string]readRow{
 		relRead: {repo.path("main.go"), repo.committedHash("main.go")},
 		absRead: {repo.path("util/helper.go"), repo.committedHash("util/helper.go")},
