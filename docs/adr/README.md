@@ -13,3 +13,6 @@
 | [0009](0009-claim-kinds.md) | Claim kinds: local, absence, finding, hypothesis | Accepted |
 | [0010](0010-fail-closed.md) | Fail closed | Accepted |
 | [0011](0011-llm-output-never-level-1.md) | LLM output is never Level 1 | Accepted |
+| [0012](0012-evaluation-gate-and-passive-measurement.md) | v0.1 evaluation is a test gate plus passive measurement (D8) | Accepted |
+| [0013](0013-minimal-execution-cache.md) | Minimal execution cache: `akashi run` keyed by the whole tree (D9) | Accepted |
+| [0014](0014-agent-text-ablation.md) | Text for agents is checked with the agent-text-ablation harness (D10) | Accepted |
