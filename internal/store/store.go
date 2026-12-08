@@ -60,10 +60,22 @@ func dsn(path string) (string, error) {
 	return uri.String(), nil
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func userVersion(ctx context.Context, q rowQuerier) (int, error) {
 	var version int
-	if err := db.QueryRowContext(ctx, "pragma user_version").Scan(&version); err != nil {
-		return fmt.Errorf("read schema version: %w", err)
+	if err := q.QueryRowContext(ctx, "pragma user_version").Scan(&version); err != nil {
+		return 0, fmt.Errorf("read schema version: %w", err)
+	}
+	return version, nil
+}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	version, err := userVersion(ctx, db)
+	if err != nil {
+		return err
 	}
 	switch {
 	case version == schemaVersion:
@@ -71,7 +83,12 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	case version > schemaVersion:
 		return fmt.Errorf("%w: %d > %d", errNewerSchema, version, schemaVersion)
 	case version == 0:
-		return inTx(ctx, db, func(tx *sql.Tx) error { return execAll(ctx, tx, captureSchema, claimsSchema) })
+		return inTx(ctx, db, func(tx *sql.Tx) error {
+			if current, err := userVersion(ctx, tx); err != nil || current != 0 {
+				return err
+			}
+			return execAll(ctx, tx, captureSchema, claimsSchema)
+		})
 	}
 	return fromV1(ctx, db)
 }
@@ -89,7 +106,7 @@ func fromV1(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("begin migration: %w", err)
 	}
-	if err := v1ToV2(ctx, tx); err != nil {
+	if err := upgradeV1(ctx, tx); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 	if err := tx.Commit(); err != nil {
@@ -99,6 +116,14 @@ func fromV1(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("enable foreign keys: %w", err)
 	}
 	return nil
+}
+
+func upgradeV1(ctx context.Context, tx *sql.Tx) error {
+	current, err := userVersion(ctx, tx)
+	if err != nil || current == schemaVersion {
+		return err
+	}
+	return v1ToV2(ctx, tx)
 }
 
 func v1ToV2(ctx context.Context, tx *sql.Tx) error {
