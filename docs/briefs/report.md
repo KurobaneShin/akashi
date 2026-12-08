@@ -36,7 +36,7 @@ ok  	github.com/KurobaneShin/akashi/tools/nocomment	0.002s
 No vulnerabilities found.
 ```
 
-Also run locally: `GOOS=linux|windows|darwin` × `amd64|arm64` `CGO_ENABLED=0 go build ./...` and `GOOS=<each> golangci-lint run ./...`: all clean. CI has not run yet (it runs on the PR).
+Also run locally: `GOOS=linux|windows|darwin` × `amd64|arm64` `CGO_ENABLED=0 go build ./...` and `GOOS=<each> golangci-lint run ./...`: all clean. CI on PR #1 (run 48106685727): lint, test on ubuntu, windows and macos all pass. The first macOS attempt was cancelled after 15 min without a runner; the re-run passed.
 
 ## Decisions
 
