@@ -9,8 +9,11 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/KurobaneShin/akashi/internal/filelock"
 )
 
 var (
@@ -28,15 +31,26 @@ var (
 	errNewerSchema    = errors.New("database schema is newer than this binary")
 	errClaimsNotEmpty = errors.New("schema v1 claims tables hold rows; move the database aside and start a new one")
 	errForeignKeys    = errors.New("migration left foreign key violations")
+	errOpenBusy       = errors.New("another akashi process held the database open lock for too long")
 )
 
-const connParams = "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"
+const (
+	openLockWait  = 10 * time.Second
+	openLockRetry = 20 * time.Millisecond
+)
+
+const connParams = "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_txlock=immediate"
 
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	name, err := dsn(path)
 	if err != nil {
 		return nil, err
 	}
+	lock, err := lockOpen(ctx, path+".lock")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lock.Unlock() }()
 	db, err := sql.Open("sqlite", name)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
@@ -45,6 +59,27 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
+}
+
+func lockOpen(ctx context.Context, path string) (*filelock.Lock, error) {
+	deadline := time.Now().Add(openLockWait)
+	for {
+		lock, err := filelock.TryLock(path)
+		if err == nil {
+			return lock, nil
+		}
+		if !errors.Is(err, filelock.ErrLocked) {
+			return nil, fmt.Errorf("database open lock: %w", err)
+		}
+		if time.Now().After(deadline) {
+			return nil, errOpenBusy
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for the database open lock: %w", ctx.Err())
+		case <-time.After(openLockRetry):
+		}
+	}
 }
 
 func dsn(path string) (string, error) {
