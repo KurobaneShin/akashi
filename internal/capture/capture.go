@@ -24,8 +24,9 @@ type Hook struct {
 }
 
 type toolInput struct {
-	FilePath string `json:"file_path"`
-	Command  string `json:"command"`
+	FilePath     string `json:"file_path"`
+	NotebookPath string `json:"notebook_path"`
+	Command      string `json:"command"`
 }
 
 func Decode(payload []byte) Hook {
@@ -37,20 +38,30 @@ func Decode(payload []byte) Hook {
 }
 
 func (h Hook) Files() []spool.File {
-	if h.HookEventName != "PostToolUse" || (h.ToolName != "Read" && h.ToolName != "Bash") {
+	if h.HookEventName != "PostToolUse" {
 		return nil
 	}
 	var in toolInput
 	if err := json.Unmarshal(h.ToolInput, &in); err != nil {
 		return nil
 	}
-	if h.ToolName == "Bash" {
+	switch h.ToolName {
+	case "Bash":
 		return bashFiles(in.Command, h.Cwd)
-	}
-	if in.FilePath == "" {
+	case "Read":
+		return fileSnapshot(h.Cwd, in.FilePath)
+	case "NotebookRead":
+		return fileSnapshot(h.Cwd, in.NotebookPath)
+	default:
 		return nil
 	}
-	return []spool.File{Snapshot(Absolute(h.Cwd, in.FilePath))}
+}
+
+func fileSnapshot(cwd, path string) []spool.File {
+	if path == "" {
+		return nil
+	}
+	return []spool.File{Snapshot(Absolute(cwd, path))}
 }
 
 func bashFiles(command, cwd string) []spool.File {

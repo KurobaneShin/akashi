@@ -20,3 +20,4 @@
 | [0016](0016-hash-reads-in-the-hook.md) | Hash read files in the hook; ingest from the Stop hook (D12) | Accepted |
 | [0017](0017-reject-events-without-tool-use-id.md) | Reject events without `tool_use_id` (D13) | Accepted |
 | [0018](0018-bash-reads-by-shell-parser.md) | Reads through Bash: a safe subset by shell parser (D14) | Accepted |
+| [0019](0019-every-tool-classified.md) | Every tool is classified; an unknown tool marks the read set incomplete | Accepted |

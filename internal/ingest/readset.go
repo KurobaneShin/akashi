@@ -31,36 +31,26 @@ func (e readEntry) kind() string {
 }
 
 type toolInput struct {
-	FilePath string `json:"file_path"`
-	Path     string `json:"path"`
-	Command  string `json:"command"`
+	FilePath     string `json:"file_path"`
+	NotebookPath string `json:"notebook_path"`
+	Path         string `json:"path"`
+	Command      string `json:"command"`
+	Content      string `json:"content"`
 }
 
-func readSet(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, error) {
-	if ev.ToolName == "Bash" {
-		return bashEntries(ctx, db, ev)
+func (in toolInput) target() string {
+	if in.FilePath != "" {
+		return in.FilePath
 	}
-	if ev.HookEventName != "PostToolUse" {
-		return nil, false, nil
-	}
-	switch ev.ToolName {
-	case "Read":
-		entry, err := fileReadEntry(ctx, db, ev)
-		return []readEntry{entry}, false, err
-	case "Grep", "Glob":
-		entry, err := searchEntry(ev)
-		return []readEntry{entry}, false, err
-	default:
-		return nil, false, nil
-	}
+	return in.NotebookPath
 }
 
 func fileReadEntry(ctx context.Context, db *sql.DB, ev event) (readEntry, error) {
 	var in toolInput
-	if err := json.Unmarshal(ev.ToolInput, &in); err != nil || in.FilePath == "" {
-		return readEntry{}, fmt.Errorf("%w: Read without file_path", errMalformed)
+	if err := json.Unmarshal(ev.ToolInput, &in); err != nil || in.target() == "" {
+		return readEntry{}, fmt.Errorf("%w: %s without a path", errMalformed, ev.ToolName)
 	}
-	path := capture.Absolute(ev.Cwd, in.FilePath)
+	path := capture.Absolute(ev.Cwd, in.target())
 	readNotBefore, err := preToolUseTime(ctx, db, ev)
 	if err != nil {
 		return readEntry{}, err
