@@ -7,13 +7,18 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/KurobaneShin/akashi/internal/capture"
+	"github.com/KurobaneShin/akashi/internal/claims"
 	"github.com/KurobaneShin/akashi/internal/config"
 	"github.com/KurobaneShin/akashi/internal/filelock"
 	"github.com/KurobaneShin/akashi/internal/ingest"
+	"github.com/KurobaneShin/akashi/internal/mcpserver"
 	"github.com/KurobaneShin/akashi/internal/spool"
 	"github.com/KurobaneShin/akashi/internal/store"
 )
@@ -22,6 +27,7 @@ const usage = `usage:
   akashi hook claude|codex   PreToolUse, PostToolUse: append the event on stdin to the spool
                              Stop: start akashi ingest in the background
   akashi ingest              move spooled events into the database and record the read set
+  akashi mcp                 MCP server on stdio with the remember and recall tools
 
 AKASHI_HOME sets the data directory (default ~/.akashi); config is $AKASHI_HOME/config.toml`
 
@@ -38,22 +44,22 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, usage)
 		return exitUsage
 	}
-	switch args[0] {
-	case "hook":
+	if args[0] == "hook" {
 		if err := runHook(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "akashi hook:", err)
 		}
 		return 0
-	case "ingest":
-		if err := runIngest(); err != nil {
-			fmt.Fprintln(os.Stderr, "akashi ingest:", err)
-			return 1
-		}
-		return 0
-	default:
+	}
+	command, ok := map[string]func() error{"ingest": runIngest, "mcp": runMCP}[args[0]]
+	if !ok {
 		fmt.Fprintln(os.Stderr, usage)
 		return exitUsage
 	}
+	if err := command(); err != nil {
+		fmt.Fprintf(os.Stderr, "akashi %s: %v\n", args[0], err)
+		return 1
+	}
+	return 0
 }
 
 func akashiHome() (string, error) {
@@ -158,6 +164,39 @@ func ingestLocked(home string, cfg config.Config) error {
 		stats.Ingested, stats.Rejected, stats.MissingToolUseID)
 	if err != nil {
 		err = fmt.Errorf("ingest: %w", err)
+	}
+	return errors.Join(err, db.Close())
+}
+
+func runMCP() error {
+	home, err := akashiHome()
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(filepath.Join(home, "config.toml"))
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", home, err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("working directory: %w", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	db, err := store.Open(ctx, filepath.Join(home, "akashi.db"))
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	srv := &mcpserver.Server{
+		Home: home, Mode: cfg.Mode, Ingest: ingest.Options{LocalMCPServers: cfg.MCP.Local},
+		Store: claims.Store{DB: db, Dir: filepath.Join(home, "claims")}, Cwd: cwd,
+	}
+	err = srv.MCP().Run(ctx, &mcp.StdioTransport{})
+	if err != nil {
+		err = fmt.Errorf("serve: %w", err)
 	}
 	return errors.Join(err, db.Close())
 }

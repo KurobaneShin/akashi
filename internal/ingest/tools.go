@@ -11,6 +11,12 @@ import (
 	"github.com/KurobaneShin/akashi/internal/capture"
 )
 
+const (
+	akashiServer   = "akashi"
+	akashiRemember = "mcp__" + akashiServer + "__remember"
+	akashiRecall   = "mcp__" + akashiServer + "__recall"
+)
+
 type editResult struct {
 	OriginalFile *string `json:"originalFile"`
 	OldString    string  `json:"oldString"`
@@ -22,7 +28,7 @@ func readSet(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, erro
 	switch ev.ToolName {
 	case "Bash":
 		return bashEntries(ctx, db, ev)
-	case "TodoWrite", "ExitPlanMode", "AskUserQuestion", "KillShell", "ToolSearch":
+	case "TodoWrite", "ExitPlanMode", "AskUserQuestion", "KillShell", "ToolSearch", akashiRemember, akashiRecall:
 		return nil, false, nil
 	case "Read", "NotebookRead", "Grep", "Glob", "Write", "Edit", "MultiEdit", "NotebookEdit":
 		if ev.HookEventName != "PostToolUse" {
