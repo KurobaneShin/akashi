@@ -6,19 +6,24 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
+	"github.com/KurobaneShin/akashi/internal/capture"
+	"github.com/KurobaneShin/akashi/internal/config"
+	"github.com/KurobaneShin/akashi/internal/filelock"
 	"github.com/KurobaneShin/akashi/internal/ingest"
 	"github.com/KurobaneShin/akashi/internal/spool"
 	"github.com/KurobaneShin/akashi/internal/store"
 )
 
 const usage = `usage:
-  akashi hook claude|codex   append the hook event on stdin to the spool (PreToolUse, PostToolUse)
-  akashi ingest              move spooled events into the database and hash the read set
+  akashi hook claude|codex   PreToolUse, PostToolUse: append the event on stdin to the spool
+                             Stop: start akashi ingest in the background
+  akashi ingest              move spooled events into the database and record the read set
 
-AKASHI_HOME sets the data directory (default ~/.akashi)`
+AKASHI_HOME sets the data directory (default ~/.akashi); config is $AKASHI_HOME/config.toml`
 
 const exitUsage = 2
 
@@ -70,12 +75,43 @@ func runHook(args []string) error {
 	if err != nil {
 		return err
 	}
+	capturedAt := time.Now()
 	payload, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return fmt.Errorf("read stdin: %w", err)
 	}
-	if err := spool.Append(filepath.Join(home, "spool"), args[0], payload, time.Now()); err != nil {
+	hook := capture.Decode(payload)
+	if hook.HookEventName == "Stop" {
+		return startBackgroundIngest(home)
+	}
+	env := spool.Envelope{Agent: args[0], CapturedAtNs: capturedAt.UnixNano(), Files: hook.Files(), Payload: payload}
+	if err := spool.Append(filepath.Join(home, "spool"), env); err != nil {
 		return fmt.Errorf("spool: %w", err)
+	}
+	return nil
+}
+
+func startBackgroundIngest(home string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("locate akashi: %w", err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", home, err)
+	}
+	logFile, err := os.OpenFile(filepath.Join(home, "ingest.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // path is AKASHI_HOME plus a fixed name
+	if err != nil {
+		return fmt.Errorf("open ingest log: %w", err)
+	}
+	cmd := exec.CommandContext(context.Background(), self, "ingest") //nolint:gosec // self is this binary's own path
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	cmd.SysProcAttr = detached()
+	err = cmd.Start()
+	if err == nil {
+		err = cmd.Process.Release()
+	}
+	if err := errors.Join(err, logFile.Close()); err != nil {
+		return fmt.Errorf("start background ingest: %w", err)
 	}
 	return nil
 }
@@ -85,13 +121,33 @@ func runIngest() error {
 	if err != nil {
 		return err
 	}
+	cfg, err := config.Load(filepath.Join(home, "config.toml"))
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", home, err)
+	}
+	lock, err := filelock.TryLock(filepath.Join(home, "ingest.lock"))
+	if errors.Is(err, filelock.ErrLocked) {
+		fmt.Println("another akashi ingest is running; skipped")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lock: %w", err)
+	}
+	return errors.Join(ingestLocked(home, cfg), lock.Unlock())
+}
+
+func ingestLocked(home string, cfg config.Config) error {
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(home, "akashi.db"))
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	stats, err := ingest.Run(ctx, db, filepath.Join(home, "spool"))
-	fmt.Printf("ingested %d event(s), rejected %d\n", stats.Ingested, stats.Rejected)
+	stats, err := ingest.Run(ctx, db, filepath.Join(home, "spool"), ingest.Options{LocalMCPServers: cfg.MCP.Local})
+	fmt.Printf("ingested %d event(s), rejected %d (%d without tool_use_id)\n",
+		stats.Ingested, stats.Rejected, stats.MissingToolUseID)
 	if err != nil {
 		err = fmt.Errorf("ingest: %w", err)
 	}

@@ -4,6 +4,7 @@ create table sessions (
   project         text not null,
   transcript_path text not null default '',
   writer_trust    text not null default 'local' check (writer_trust in ('ci', 'local', 'external')),
+  read_set_incomplete integer not null default 0 check (read_set_incomplete in (0, 1)),
   first_seen_ns   integer not null,
   last_seen_ns    integer not null
 ) strict;
@@ -26,7 +27,7 @@ create table read_set (
   path         text not null,
   query        text,
   content_hash blob,
-  primary key (session_id, tool_use_id)
+  primary key (session_id, tool_use_id, path)
 ) strict;
 
 create table claims (

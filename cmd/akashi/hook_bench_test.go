@@ -39,23 +39,28 @@ func largestFixturePayload(b *testing.B) []byte {
 	return largest
 }
 
-func buildBinary(b *testing.B) string {
-	b.Helper()
-	bin := filepath.Join(b.TempDir(), "akashi")
-	out, err := exec.CommandContext(b.Context(), "go", "build", "-o", bin, ".").CombinedOutput() //nolint:gosec // bin is a path in the benchmark temp dir
+func buildBinary(tb testing.TB) string {
+	tb.Helper()
+	bin := filepath.Join(tb.TempDir(), "akashi")
+	out, err := exec.CommandContext(tb.Context(), "go", "build", "-o", bin, ".").CombinedOutput() //nolint:gosec // bin is a path in the test temp dir
 	if err != nil {
-		b.Fatalf("build: %v\n%s", err, out)
+		tb.Fatalf("build: %v\n%s", err, out)
 	}
 	return bin
 }
 
 func largeReadPayload(b *testing.B, size int) []byte {
 	b.Helper()
+	repo := b.TempDir()
+	file := filepath.Join(repo, "big.go")
+	if err := os.WriteFile(file, bytes.Repeat([]byte("x"), size), 0o600); err != nil {
+		b.Fatal(err)
+	}
 	payload, err := json.Marshal(map[string]any{
-		"session_id": "bench", "cwd": "/repo", "hook_event_name": "PostToolUse",
+		"session_id": "bench", "cwd": repo, "hook_event_name": "PostToolUse",
 		"tool_name": "Read", "tool_use_id": "toolu_bench",
-		"tool_input":    map[string]string{"file_path": "/repo/big.go"},
-		"tool_response": map[string]any{"type": "text", "file": map[string]string{"content": strings.Repeat("x", size)}},
+		"tool_input":    map[string]string{"file_path": file},
+		"tool_response": map[string]any{"type": "text", "file": map[string]string{"content": strings.Repeat("x", min(size, 256<<10))}},
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -65,13 +70,31 @@ func largeReadPayload(b *testing.B, size int) []byte {
 
 func BenchmarkHookProcess(b *testing.B) {
 	bin := buildBinary(b)
-	b.Run("fixture", func(b *testing.B) { measureHook(b, bin, largestFixturePayload(b)) })
-	b.Run("read-256KiB", func(b *testing.B) { measureHook(b, bin, largeReadPayload(b, 256<<10)) })
+	b.Run("fixture", func(b *testing.B) { measureHook(b, bin, b.TempDir(), largestFixturePayload(b)) })
+	b.Run("read-256KiB", func(b *testing.B) { measureHook(b, bin, b.TempDir(), largeReadPayload(b, 256<<10)) })
+	b.Run("read-4MiB", func(b *testing.B) { measureHook(b, bin, b.TempDir(), largeReadPayload(b, 4<<20)) })
+	b.Run("stop", func(b *testing.B) {
+		home := backgroundHome(b)
+		measureHook(b, bin, home, []byte(`{"session_id":"bench","cwd":"/repo","hook_event_name":"Stop"}`))
+		waitForBackgroundIngests(b, home)
+	})
 }
 
-func measureHook(b *testing.B, bin string, payload []byte) {
+func waitForBackgroundIngests(b *testing.B, home string) {
 	b.Helper()
-	home := b.TempDir()
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
+		log, err := os.ReadFile(filepath.Join(home, "ingest.log")) //nolint:gosec // home is the benchmark's own temp dir
+		if err == nil && bytes.Count(log, []byte("\n")) >= b.N {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	b.Fatal("background ingests did not all finish within a minute")
+}
+
+func measureHook(b *testing.B, bin, home string, payload []byte) {
+	b.Helper()
 	latencies := make([]time.Duration, 0, b.N)
 	for b.Loop() {
 		cmd := exec.CommandContext(b.Context(), bin, "hook", "claude")

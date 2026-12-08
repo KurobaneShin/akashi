@@ -7,11 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	slashpath "path"
-	"path/filepath"
 	"time"
+
+	"github.com/KurobaneShin/akashi/internal/capture"
+	"github.com/KurobaneShin/akashi/internal/spool"
 )
 
 const mtimeSlack = 2 * time.Second
@@ -27,56 +26,63 @@ type toolInput struct {
 	Path     string `json:"path"`
 }
 
-func readSetEntry(ctx context.Context, db *sql.DB, ev event) (*readEntry, error) {
+func readSet(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, error) {
 	if ev.HookEventName != "PostToolUse" {
-		return nil, nil
+		return nil, false, nil
 	}
 	switch ev.ToolName {
 	case "Read":
-		return fileReadEntry(ctx, db, ev)
+		entry, err := fileReadEntry(ctx, db, ev)
+		return []readEntry{entry}, false, err
 	case "Grep", "Glob":
-		return searchEntry(ev)
+		entry, err := searchEntry(ev)
+		return []readEntry{entry}, false, err
 	default:
-		return nil, nil
+		return nil, false, nil
 	}
 }
 
-func fileReadEntry(ctx context.Context, db *sql.DB, ev event) (*readEntry, error) {
+func fileReadEntry(ctx context.Context, db *sql.DB, ev event) (readEntry, error) {
 	var in toolInput
 	if err := json.Unmarshal(ev.ToolInput, &in); err != nil || in.FilePath == "" {
-		return nil, fmt.Errorf("%w: Read without file_path", errMalformed)
+		return readEntry{}, fmt.Errorf("%w: Read without file_path", errMalformed)
 	}
-	path := absolute(ev.Cwd, in.FilePath)
+	path := capture.Absolute(ev.Cwd, in.FilePath)
 	readNotBefore, err := preToolUseTime(ctx, db, ev)
 	if err != nil {
-		return nil, err
+		return readEntry{}, err
 	}
-	var hash []byte
-	if readNotBefore != nil {
-		hash = hashIfUnchangedSince(path, *readNotBefore)
-	}
-	return &readEntry{path: path, contentHash: hash}, nil
+	return readEntry{path: path, contentHash: hookHash(ev.files, path, readNotBefore)}, nil
 }
 
-func searchEntry(ev event) (*readEntry, error) {
+func searchEntry(ev event) (readEntry, error) {
 	var in toolInput
 	if err := json.Unmarshal(ev.ToolInput, &in); err != nil {
-		return nil, fmt.Errorf("%w: %s input: %w", errMalformed, ev.ToolName, err)
+		return readEntry{}, fmt.Errorf("%w: %s input: %w", errMalformed, ev.ToolName, err)
 	}
 	root := ev.Cwd
 	if in.Path != "" {
-		root = absolute(ev.Cwd, in.Path)
+		root = capture.Absolute(ev.Cwd, in.Path)
 	}
 	query := string(ev.ToolInput)
 	seen := sha256.Sum256(ev.ToolResponse)
-	return &readEntry{path: root, query: &query, contentHash: seen[:]}, nil
+	return readEntry{path: root, query: &query, contentHash: seen[:]}, nil
 }
 
-func absolute(cwd, p string) string {
-	if filepath.IsAbs(p) || slashpath.IsAbs(p) {
-		return p
+func hookHash(files []spool.File, path string, readNotBefore *time.Time) []byte {
+	if readNotBefore == nil {
+		return nil
 	}
-	return filepath.Join(cwd, p)
+	for _, f := range files {
+		if f.Path != path {
+			continue
+		}
+		if f.Dir || len(f.SHA256) != sha256.Size || !time.Unix(0, f.MtimeNs).Before(readNotBefore.Add(-mtimeSlack)) {
+			return nil
+		}
+		return f.SHA256
+	}
+	return nil
 }
 
 func preToolUseTime(ctx context.Context, db *sql.DB, ev event) (*time.Time, error) {
@@ -92,33 +98,4 @@ func preToolUseTime(ctx context.Context, db *sql.DB, ev event) (*time.Time, erro
 	}
 	at := time.Unix(0, ns)
 	return &at, nil
-}
-
-func hashIfUnchangedSince(path string, readNotBefore time.Time) []byte {
-	before, err := os.Stat(path)
-	if err != nil || !before.ModTime().Before(readNotBefore.Add(-mtimeSlack)) {
-		return nil
-	}
-	hash, err := hashFile(path)
-	if err != nil {
-		return nil
-	}
-	after, err := os.Stat(path)
-	if err != nil || !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size() {
-		return nil
-	}
-	return hash
-}
-
-func hashFile(path string) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // hashing the files the agent read is the purpose of the read set
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	h := sha256.New()
-	_, err = io.Copy(h, f)
-	if err := errors.Join(err, f.Close()); err != nil {
-		return nil, fmt.Errorf("hash %s: %w", path, err)
-	}
-	return h.Sum(nil), nil
 }

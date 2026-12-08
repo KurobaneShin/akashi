@@ -124,7 +124,7 @@ func TestReadSetMatchesTranscriptReadGrepGlob(t *testing.T) {
 	db := openStore(t)
 	spoolDir := copyFixtureSpool(t)
 
-	stats, err := ingest.Run(t.Context(), db, spoolDir)
+	stats, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestReadSetMatchesTranscriptReadGrepGlob(t *testing.T) {
 func TestIngestIsIdempotent(t *testing.T) {
 	db := openStore(t)
 	for range 2 {
-		if _, err := ingest.Run(t.Context(), db, copyFixtureSpool(t)); err != nil {
+		if _, err := ingest.Run(t.Context(), db, copyFixtureSpool(t), ingest.Options{}); err != nil {
 			t.Fatal(err)
 		}
 	}

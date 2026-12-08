@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/KurobaneShin/akashi/internal/spool"
@@ -15,17 +16,26 @@ import (
 
 const rejectedDirName = "rejected"
 
-var errMalformed = errors.New("malformed spool event")
+var (
+	errMalformed        = errors.New("malformed spool event")
+	errMissingToolUseID = fmt.Errorf("%w: no tool_use_id", errMalformed)
+)
+
+type Options struct {
+	LocalMCPServers []string
+}
 
 type Stats struct {
-	Ingested int
-	Rejected int
+	Ingested         int
+	Rejected         int
+	MissingToolUseID int
 }
 
 type event struct {
 	id             string
 	agent          string
 	capturedAtNs   int64
+	files          []spool.File
 	SessionID      string          `json:"session_id"`
 	TranscriptPath string          `json:"transcript_path"`
 	Cwd            string          `json:"cwd"`
@@ -39,11 +49,12 @@ type event struct {
 type spoolRun struct {
 	db       *sql.DB
 	spoolDir string
+	opts     Options
 	stats    Stats
 }
 
-func Run(ctx context.Context, db *sql.DB, spoolDir string) (Stats, error) {
-	run := spoolRun{db: db, spoolDir: spoolDir}
+func Run(ctx context.Context, db *sql.DB, spoolDir string, opts Options) (Stats, error) {
+	run := spoolRun{db: db, spoolDir: spoolDir, opts: opts}
 	entries, err := os.ReadDir(spoolDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return run.stats, nil
@@ -64,7 +75,10 @@ func Run(ctx context.Context, db *sql.DB, spoolDir string) (Stats, error) {
 
 func (r *spoolRun) process(ctx context.Context, name string) error {
 	path := filepath.Join(r.spoolDir, name)
-	err := ingestFile(ctx, r.db, path, name)
+	err := r.ingestFile(ctx, path, name)
+	if errors.Is(err, errMissingToolUseID) {
+		r.stats.MissingToolUseID++
+	}
 	if errors.Is(err, errMalformed) {
 		r.stats.Rejected++
 		return reject(r.spoolDir, name)
@@ -90,7 +104,7 @@ func reject(spoolDir, name string) error {
 	return nil
 }
 
-func ingestFile(ctx context.Context, db *sql.DB, path, id string) error {
+func (r *spoolRun) ingestFile(ctx context.Context, path, id string) error {
 	raw, err := os.ReadFile(path) //nolint:gosec // path comes from listing akashi's own spool directory
 	if err != nil {
 		return fmt.Errorf("read spool event: %w", err)
@@ -100,11 +114,12 @@ func ingestFile(ctx context.Context, db *sql.DB, path, id string) error {
 		return err
 	}
 	ev.id = id
-	entry, err := readSetEntry(ctx, db, ev)
+	reads, incomplete, err := readSet(ctx, r.db, ev)
 	if err != nil {
 		return err
 	}
-	return record(ctx, db, ev, entry)
+	obs := observed{trust: writerTrust(ev, r.opts.LocalMCPServers), reads: reads, incomplete: incomplete}
+	return record(ctx, r.db, ev, obs)
 }
 
 func decode(raw []byte) (event, error) {
@@ -119,18 +134,38 @@ func decode(raw []byte) (event, error) {
 	if ev.SessionID == "" || ev.HookEventName == "" || (env.Agent != "claude" && env.Agent != "codex") {
 		return event{}, fmt.Errorf("%w: missing session, hook event or agent", errMalformed)
 	}
+	if ev.ToolUseID == "" {
+		return event{}, errMissingToolUseID
+	}
 	ev.agent = env.Agent
 	ev.capturedAtNs = env.CapturedAtNs
+	ev.files = env.Files
 	return ev, nil
 }
 
-func writerTrust(ev event) string {
-	if ev.agent == "codex" || isExternalTool(ev.ToolName) {
+func writerTrust(ev event, localMCPServers []string) string {
+	if ev.agent == "codex" || isExternalTool(ev.ToolName, localMCPServers) {
 		return "external"
 	}
 	return "local"
 }
 
-func isExternalTool(name string) bool {
-	return name == "WebFetch" || name == "WebSearch" || strings.HasPrefix(name, "mcp__")
+func isExternalTool(name string, localMCPServers []string) bool {
+	if name == "WebFetch" || name == "WebSearch" {
+		return true
+	}
+	server, ok := mcpServer(name)
+	return ok && !slices.Contains(localMCPServers, server)
+}
+
+func mcpServer(toolName string) (string, bool) {
+	rest, ok := strings.CutPrefix(toolName, "mcp__")
+	if !ok {
+		return "", false
+	}
+	server, _, found := strings.Cut(rest, "__")
+	if !found {
+		return "", true
+	}
+	return server, true
 }

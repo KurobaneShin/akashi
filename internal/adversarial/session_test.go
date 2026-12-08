@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KurobaneShin/akashi/internal/capture"
 	"github.com/KurobaneShin/akashi/internal/ingest"
 	"github.com/KurobaneShin/akashi/internal/spool"
 	"github.com/KurobaneShin/akashi/internal/store"
@@ -30,6 +31,7 @@ type world struct {
 	t     *testing.T
 	db    *sql.DB
 	spool string
+	opts  ingest.Options
 }
 
 func newWorld(t *testing.T) *world {
@@ -44,7 +46,7 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) ingest() ingest.Stats {
 	w.t.Helper()
-	stats, err := ingest.Run(w.t.Context(), w.db, w.spool)
+	stats, err := ingest.Run(w.t.Context(), w.db, w.spool, w.opts)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -53,7 +55,7 @@ func (w *world) ingest() ingest.Stats {
 
 func (w *world) appendRaw(agent string, payload []byte) {
 	w.t.Helper()
-	if err := spool.Append(w.spool, agent, payload, time.Now()); err != nil {
+	if err := spool.Append(w.spool, spool.Envelope{Agent: agent, CapturedAtNs: time.Now().UnixNano(), Payload: payload}); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -79,7 +81,8 @@ func (s *session) emit(hookEvent string, p hookPayload) {
 		s.w.t.Fatal(err)
 	}
 	s.at = s.at.Add(time.Millisecond)
-	if err := spool.Append(s.w.spool, s.agent, raw, s.at); err != nil {
+	env := spool.Envelope{Agent: s.agent, CapturedAtNs: s.at.UnixNano(), Files: capture.Decode(raw).Files(), Payload: raw}
+	if err := spool.Append(s.w.spool, env); err != nil {
 		s.w.t.Fatal(err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KurobaneShin/akashi/internal/capture"
 	"github.com/KurobaneShin/akashi/internal/ingest"
 	"github.com/KurobaneShin/akashi/internal/spool"
 )
@@ -30,7 +31,8 @@ func appendEvent(t *testing.T, spoolDir string, ev hookEvent, at time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := spool.Append(spoolDir, ev.agent, payload, at); err != nil {
+	env := spool.Envelope{Agent: ev.agent, CapturedAtNs: at.UnixNano(), Files: capture.Decode(payload).Files(), Payload: payload}
+	if err := spool.Append(spoolDir, env); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -45,7 +47,7 @@ func TestWriterTrustExternalAfterUntrustedInput(t *testing.T) {
 		{"local reads only", "claude", []string{"Read", "Grep", "Glob", "Bash"}, "local"},
 		{"web fetch", "claude", []string{"Read", "WebFetch", "Read"}, "external"},
 		{"web search", "claude", []string{"WebSearch"}, "external"},
-		{"mcp tool", "claude", []string{"mcp__qmd__query"}, "external"},
+		{"mcp tool not in the allowlist", "claude", []string{"mcp__github__get_file_contents"}, "external"},
 		{"external stays after later local reads", "claude", []string{"WebFetch", "Read", "Grep"}, "external"},
 		{"codex hosted web search is invisible to hooks", "codex", []string{"Bash"}, "external"},
 	}
@@ -61,7 +63,7 @@ func TestWriterTrustExternalAfterUntrustedInput(t *testing.T) {
 					ToolInput: map[string]any{},
 				}, at.Add(time.Duration(i)*time.Millisecond))
 			}
-			if _, err := ingest.Run(t.Context(), db, spoolDir); err != nil {
+			if _, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{}); err != nil {
 				t.Fatal(err)
 			}
 			if got := sessionTrust(t.Context(), t, db, "s1"); got != tc.want {
@@ -107,7 +109,7 @@ func TestReadHashFailsClosed(t *testing.T) {
 			}
 			read.HookEventName = "PostToolUse"
 			appendEvent(t, spoolDir, read, readAt.Add(time.Millisecond))
-			if _, err := ingest.Run(t.Context(), db, spoolDir); err != nil {
+			if _, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{}); err != nil {
 				t.Fatal(err)
 			}
 			var got []byte
@@ -124,7 +126,7 @@ func TestReadHashFailsClosed(t *testing.T) {
 func TestMalformedEventIsRejectedNotIngested(t *testing.T) {
 	db := openStore(t)
 	spoolDir := t.TempDir()
-	if err := spool.Append(spoolDir, "claude", []byte("not json"), time.Now()); err != nil {
+	if err := spool.Append(spoolDir, spool.Envelope{Agent: "claude", CapturedAtNs: time.Now().UnixNano(), Payload: []byte("not json")}); err != nil {
 		t.Fatal(err)
 	}
 	appendEvent(t, spoolDir, hookEvent{
@@ -132,7 +134,7 @@ func TestMalformedEventIsRejectedNotIngested(t *testing.T) {
 		ToolInput: map[string]any{"file_path": "/repo/a.go"},
 	}, time.Now())
 
-	stats, err := ingest.Run(t.Context(), db, spoolDir)
+	stats, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +143,69 @@ func TestMalformedEventIsRejectedNotIngested(t *testing.T) {
 	}
 	rejected, err := filepath.Glob(filepath.Join(spoolDir, "rejected", "*.json"))
 	if err != nil || len(rejected) != 1 {
+		t.Fatalf("rejected %v, err %v", rejected, err)
+	}
+}
+
+func TestMCPAllowlistDecidesFromTheRawToolName(t *testing.T) {
+	allowQMD := ingest.Options{LocalMCPServers: []string{"qmd", "ai-memory"}}
+	cases := []struct {
+		name string
+		tool string
+		opts ingest.Options
+		want string
+	}{
+		{"allowlisted server", "mcp__qmd__query", allowQMD, "local"},
+		{"server with a hyphen", "mcp__ai-memory__memory_query", allowQMD, "local"},
+		{"no allowlist", "mcp__qmd__query", ingest.Options{}, "external"},
+		{"server outside the allowlist", "mcp__github__get_file_contents", allowQMD, "external"},
+		{"prefix of an allowlisted name", "mcp__qmdx__query", allowQMD, "external"},
+		{"tool name without a server separator", "mcp__qmd", allowQMD, "external"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openStore(t)
+			spoolDir := t.TempDir()
+			appendEvent(t, spoolDir, hookEvent{
+				agent: "claude", SessionID: "s1", Cwd: "/repo", HookEventName: "PostToolUse",
+				ToolName: tc.tool, ToolUseID: "t1", ToolInput: map[string]any{},
+			}, time.Now())
+			if _, err := ingest.Run(t.Context(), db, spoolDir, tc.opts); err != nil {
+				t.Fatal(err)
+			}
+			if got := sessionTrust(t.Context(), t, db, "s1"); got != tc.want {
+				t.Fatalf("writer_trust %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEventWithoutToolUseIDIsRejectedAndCounted(t *testing.T) {
+	db := openStore(t)
+	spoolDir := t.TempDir()
+	at := time.Now()
+	for i, id := range []string{"", "t1", ""} {
+		appendEvent(t, spoolDir, hookEvent{
+			agent: "claude", SessionID: "s1", Cwd: "/repo", HookEventName: "PostToolUse",
+			ToolName: "Grep", ToolUseID: id, ToolInput: map[string]any{"pattern": "x"},
+		}, at.Add(time.Duration(i)*time.Millisecond))
+	}
+
+	stats, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats != (ingest.Stats{Ingested: 1, Rejected: 2, MissingToolUseID: 2}) {
+		t.Fatalf("stats %+v, want 1 ingested, 2 rejected without tool_use_id", stats)
+	}
+	var events, reads int
+	err = db.QueryRowContext(t.Context(),
+		"select (select count(*) from events), (select count(*) from read_set)").Scan(&events, &reads)
+	if err != nil || events != 1 || reads != 1 {
+		t.Fatalf("events %d, read_set %d (err %v); want only the event with a tool_use_id", events, reads, err)
+	}
+	rejected, err := filepath.Glob(filepath.Join(spoolDir, "rejected", "*.json"))
+	if err != nil || len(rejected) != 2 {
 		t.Fatalf("rejected %v, err %v", rejected, err)
 	}
 }

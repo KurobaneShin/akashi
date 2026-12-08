@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,8 +15,9 @@ func TestAppendPublishesOneDecodableEventPerCall(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Unix(1700000000, 42)
 	payload := []byte(`{"session_id":"s1","tool_name":"Read"}`)
+	files := []spool.File{{Path: "/repo/a.go", SHA256: []byte{1, 2}, MtimeNs: 7}, {Path: "/repo", Dir: true}}
 	for range 3 {
-		if err := spool.Append(dir, "claude", payload, at); err != nil {
+		if err := spool.Append(dir, spool.Envelope{Agent: "claude", CapturedAtNs: at.UnixNano(), Files: files, Payload: payload}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,7 +41,8 @@ func TestAppendPublishesOneDecodableEventPerCall(t *testing.T) {
 	if err := json.Unmarshal(raw, &env); err != nil {
 		t.Fatal(err)
 	}
-	if env.Agent != "claude" || env.CapturedAtNs != at.UnixNano() || string(env.Payload) != string(payload) {
+	if env.Agent != "claude" || env.CapturedAtNs != at.UnixNano() || string(env.Payload) != string(payload) ||
+		!reflect.DeepEqual(env.Files, files) {
 		t.Fatalf("envelope %+v", env)
 	}
 }

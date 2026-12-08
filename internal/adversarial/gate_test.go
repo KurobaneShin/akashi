@@ -80,24 +80,28 @@ func TestReadSetRecordsWhatTheAgentReadAtTheCommit(t *testing.T) {
 	}
 }
 
-func TestFileChangedBeforeIngestIsNeverHashed(t *testing.T) {
+func TestReadSetHashesWhatTheAgentReadNotWhatChangedLater(t *testing.T) {
 	w := newWorld(t)
 	repo := newRepo(t)
-	repo.commit(map[string]string{"main.go": "package main\n", "kept.go": "package main\n"}, time.Now().Add(-time.Hour))
+	repo.commit(map[string]string{"main.go": "package main\n", "racy.go": "package main\n"}, time.Now().Add(-time.Hour))
+	readHash := repo.committedHash("main.go")
 	s := w.session("s1", repo.dir)
-	changed := s.call("Read", map[string]any{"file_path": "main.go"}, nil)
-	kept := s.call("Read", map[string]any{"file_path": "kept.go"}, nil)
-	keptHash := repo.committedHash("kept.go")
+	readThenEdited := s.call("Read", map[string]any{"file_path": "main.go"}, nil)
+
+	racy := s.start("Read", map[string]any{"file_path": "racy.go"})
+	repo.commit(map[string]string{"racy.go": "package main\n\nvar changed = true\n"}, time.Now())
+	racy.ToolResponse = map[string]any{"type": "text"}
+	s.emit("PostToolUse", racy)
 
 	repo.commit(map[string]string{"main.go": "package main\n\nfunc main() {}\n"}, time.Now())
 	w.ingest()
 
 	got := w.readSet("s1")
-	if got[changed].hash != nil {
-		t.Fatalf("file changed after the read got hash %x; a stale hash must stay NULL", got[changed].hash)
+	if !bytes.Equal(got[readThenEdited].hash, readHash) {
+		t.Fatalf("read then edited before ingest: hash %x, want the hash of the content read %x", got[readThenEdited].hash, readHash)
 	}
-	if !bytes.Equal(got[kept].hash, keptHash) {
-		t.Fatalf("unchanged file: hash %x, want %x", got[kept].hash, keptHash)
+	if got[racy.ToolUseID].hash != nil {
+		t.Fatalf("file changed between PreToolUse and PostToolUse got hash %x; it must stay NULL", got[racy.ToolUseID].hash)
 	}
 }
 
