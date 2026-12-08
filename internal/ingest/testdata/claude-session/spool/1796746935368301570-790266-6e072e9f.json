@@ -1,0 +1,2 @@
+{"agent":"claude","captured_at_ns":1796746935368301570,"payload":{"session_id":"cbecb246-267c-4523-8551-0c71f2b5742e","transcript_path":"/home/user/.claude/projects/-tmp-akashi-fixture-proj/cbecb246-267c-4523-8551-0c71f2b5742e.jsonl","cwd":"/tmp/akashi-fixture/proj","prompt_id":"6a9b2c99-7e27-4384-9421-e1c3373ea21e","permission_mode":"default","effort":{"level":"medium"},"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"/tmp/akashi-fixture/proj/src/auth.go"},"tool_use_id":"toolu_016bhui1sNW9m1Bt4wN6iuTq"}
+}
