@@ -24,6 +24,9 @@ func Resolve(ctx context.Context, dir string) Identity {
 		return Identity{ID: abs, Root: abs}
 	}
 	root = filepath.Clean(root)
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
 	id := Identity{ID: root, Root: root, Commit: gitOutput(ctx, root, "rev-parse", "--verify", "-q", "HEAD")}
 	if remote := NormalizeRemote(gitOutput(ctx, root, "config", "--get", "remote.origin.url")); remote != "" {
 		id.ID = remote
