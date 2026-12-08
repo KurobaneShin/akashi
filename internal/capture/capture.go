@@ -40,6 +40,9 @@ func Decode(payload []byte) Hook {
 	if err := json.Unmarshal(payload, &hook); err != nil {
 		return Hook{}
 	}
+	if IsGrok(payload) {
+		hook.ToolName, hook.ToolInput = GrokTool(hook.ToolName, hook.ToolInput)
+	}
 	return hook
 }
 

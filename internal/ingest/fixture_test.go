@@ -168,3 +168,44 @@ func TestRealCodeModeSessionKeepsTheReadSetComplete(t *testing.T) {
 		})
 	}
 }
+
+func TestRealGrokSessionMapsItsToolsOntoClaudeClasses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture was captured with POSIX paths")
+	}
+	project := t.TempDir()
+	writeOld(t, filepath.Join(project, "gr.txt"), "grok-read\n")
+	writeOld(t, filepath.Join(project, "gc.txt"), "grok-cat\n")
+	writeOld(t, filepath.Join(project, "sub", "x.txt"), "x\n")
+	db := openStore(t)
+	spoolDir := replayFixture(t, "testdata/grok-session", project)
+	if _, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{NoFileContentMCPServers: []string{"ai-memory"}}); err != nil {
+		t.Fatal(err)
+	}
+	var summary string
+	err := db.QueryRowContext(t.Context(), `select
+  (select group_concat(distinct agent) from sessions) || '|' ||
+  (select count(*) from sessions where read_set_incomplete = 1) || '|' ||
+  (select group_concat(distinct tool_name) from (select tool_name from events order by tool_name))`).Scan(&summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "grok|0|Bash,Glob,Read,Write,mcp__ai-memory__memory_handoff_list"; summary != want {
+		t.Fatalf("agent|incomplete sessions|tools = %s, want %s", summary, want)
+	}
+	got := readSetByTool(t, db)
+	want := map[string][]byte{
+		"Read " + filepath.Join(project, "gr.txt"):  hashOf("grok-read\n"),
+		"Bash " + filepath.Join(project, "gc.txt"):  hashOf("grok-cat\n"),
+		"Write " + filepath.Join(project, "gw.txt"): hashOf("written"),
+		"Glob " + filepath.Join(project, "sub"):     nil,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("read_set %x, want %d rows", got, len(want))
+	}
+	for key, hash := range want {
+		if h, ok := got[key]; !ok || !bytes.Equal(h, hash) {
+			t.Errorf("%s: hash %x (present %v), want %x", key, h, ok, hash)
+		}
+	}
+}

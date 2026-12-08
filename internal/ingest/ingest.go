@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/KurobaneShin/akashi/internal/capture"
 	"github.com/KurobaneShin/akashi/internal/spool"
 )
 
@@ -160,10 +161,20 @@ func decode(raw []byte) (event, error) {
 	if ev.ToolUseID == "" {
 		return event{}, errMissingToolUseID
 	}
-	ev.agent = env.Agent
+	ev.agent = agentOf(env)
+	if ev.agent == "grok" {
+		ev.ToolName, ev.ToolInput = capture.GrokTool(ev.ToolName, ev.ToolInput)
+	}
 	ev.capturedAtNs = env.CapturedAtNs
 	ev.files = env.Files
 	return ev, nil
+}
+
+func agentOf(env spool.Envelope) string {
+	if env.Agent == "claude" && capture.IsGrok(env.Payload) {
+		return "grok"
+	}
+	return env.Agent
 }
 
 func writerTrust(ev event, localMCPServers []string) string {
