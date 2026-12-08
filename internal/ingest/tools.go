@@ -86,7 +86,7 @@ func readSet(ctx context.Context, db *sql.DB, ev event, opts Options) ([]readEnt
 	}
 }
 
-var replOutsideTools = regexp.MustCompile(`\b(fetch|require|eval|Function)\s*\(|\bimport\s*\(|\b(process|Bun|Deno)\.`)
+var replOutsideTools = regexp.MustCompile(`\b(fetch|require|eval|Function)\s*\(|\bimport\s*\(|\b(process|Bun|Deno|Reflect)\.|\bglobalThis\s*\[|\bconstructor\b`)
 
 type replInput struct {
 	Code string `json:"code"`

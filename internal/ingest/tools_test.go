@@ -89,6 +89,8 @@ func TestEveryToolEntersTheReadSetOrMarksTheSessionIncomplete(t *testing.T) {
 		{name: "code mode calls reach the hook as their own events", tool: "REPL", input: map[string]any{"code": "await $`git fetch -q`; file(p).text()"}},
 		{name: "code mode fetch", tool: "REPL", input: map[string]any{"code": "await fetch('file:///etc/passwd')"}, reason: "repl: code may read outside tool calls: fetch("},
 		{name: "code mode node module", tool: "REPL", input: map[string]any{"code": "const fs = require ('fs')"}, reason: "repl: code may read outside tool calls: require ("},
+		{name: "code mode computed global", tool: "REPL", input: map[string]any{"code": "globalThis['fe'+'tch'](u)"}, reason: "repl: code may read outside tool calls: globalThis["},
+		{name: "code mode constructor escape", tool: "REPL", input: map[string]any{"code": "[].map.constructor('return this')()"}, reason: "repl: code may read outside tool calls: constructor"},
 		{name: "code mode process", tool: "REPL", input: map[string]any{"code": "process.env.HOME"}, reason: "repl: code may read outside tool calls: process."},
 		{name: "web fetch", tool: "WebFetch", input: map[string]any{}, reason: "unclassified tool WebFetch"},
 		{name: "unknown tool", tool: "Frobnicate", input: map[string]any{}, reason: "unclassified tool Frobnicate"},
