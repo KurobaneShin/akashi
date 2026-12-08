@@ -31,7 +31,11 @@ func appendEvent(t *testing.T, spoolDir string, ev hookEvent, at time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := spool.Envelope{Agent: ev.agent, CapturedAtNs: at.UnixNano(), Files: capture.Decode(payload).Files(), Payload: payload}
+	files, err := capture.Decode(payload).Files(spoolDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := spool.Envelope{Agent: ev.agent, CapturedAtNs: at.UnixNano(), Files: files, Payload: payload}
 	if err := spool.Append(spoolDir, env); err != nil {
 		t.Fatal(err)
 	}

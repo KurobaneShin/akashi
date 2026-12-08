@@ -81,7 +81,11 @@ func (s *session) emit(hookEvent string, p hookPayload) {
 		s.w.t.Fatal(err)
 	}
 	s.at = s.at.Add(time.Millisecond)
-	env := spool.Envelope{Agent: s.agent, CapturedAtNs: s.at.UnixNano(), Files: capture.Decode(raw).Files(), Payload: raw}
+	files, err := capture.Decode(raw).Files(s.w.spool)
+	if err != nil {
+		s.w.t.Fatal(err)
+	}
+	env := spool.Envelope{Agent: s.agent, CapturedAtNs: s.at.UnixNano(), Files: files, Payload: raw}
 	if err := spool.Append(s.w.spool, env); err != nil {
 		s.w.t.Fatal(err)
 	}

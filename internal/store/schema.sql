@@ -15,6 +15,7 @@ create table events (
   hook_event     text not null,
   tool_name      text not null default '',
   tool_use_id    text not null default '',
+  cwd            text not null default '',
   captured_at_ns integer not null
 ) strict;
 

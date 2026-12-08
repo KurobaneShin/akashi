@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/KurobaneShin/akashi/internal/capture"
+	"github.com/KurobaneShin/akashi/internal/spool"
 )
 
 func readPayload(t *testing.T, hookEvent, cwd string, input map[string]string) []byte {
@@ -48,7 +49,7 @@ func TestReadIsHashedInTheHookUpToTheCap(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			files := capture.Decode(readPayload(t, "PostToolUse", dir, map[string]string{"file_path": tc.filePath})).Files()
+			files := hookFiles(t, readPayload(t, "PostToolUse", dir, map[string]string{"file_path": tc.filePath}))
 			if len(files) != 1 {
 				t.Fatalf("files %+v, want one", files)
 			}
@@ -68,9 +69,18 @@ func TestOnlyPostToolUseReadIsHashed(t *testing.T) {
 		"Read without path": readPayload(t, "PostToolUse", dir, map[string]string{"path": "a.go"}),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if files := capture.Decode(payload).Files(); files != nil {
+			if files := hookFiles(t, payload); files != nil {
 				t.Fatalf("files %+v, want none", files)
 			}
 		})
 	}
+}
+
+func hookFiles(t *testing.T, payload []byte) []spool.File {
+	t.Helper()
+	files, err := capture.Decode(payload).Files(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }

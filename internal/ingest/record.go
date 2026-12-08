@@ -17,8 +17,8 @@ on conflict (id) do update set
   read_set_incomplete = max(read_set_incomplete, excluded.read_set_incomplete)`
 
 const insertEvent = `
-insert or ignore into events (id, session_id, hook_event, tool_name, tool_use_id, captured_at_ns)
-values (?, ?, ?, ?, ?, ?)`
+insert or ignore into events (id, session_id, hook_event, tool_name, tool_use_id, cwd, captured_at_ns)
+values (?, ?, ?, ?, ?, ?, ?)`
 
 const upsertReadSet = `
 insert or replace into read_set (session_id, tool_use_id, tool, path, kind, query, content_hash)
@@ -51,7 +51,7 @@ func recordTx(ctx context.Context, tx *sql.Tx, ev event, obs observed) error {
 		return fmt.Errorf("record session: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, insertEvent,
-		ev.id, ev.SessionID, ev.HookEventName, ev.ToolName, ev.ToolUseID, ev.capturedAtNs)
+		ev.id, ev.SessionID, ev.HookEventName, ev.ToolName, ev.ToolUseID, ev.Cwd, ev.capturedAtNs)
 	if err != nil {
 		return fmt.Errorf("record event: %w", err)
 	}

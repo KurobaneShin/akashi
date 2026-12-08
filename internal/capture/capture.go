@@ -17,6 +17,8 @@ import (
 const MaxHashBytes = 4 << 20
 
 type Hook struct {
+	SessionID     string          `json:"session_id"`
+	ToolUseID     string          `json:"tool_use_id"`
 	HookEventName string          `json:"hook_event_name"`
 	ToolName      string          `json:"tool_name"`
 	Cwd           string          `json:"cwd"`
@@ -37,23 +39,50 @@ func Decode(payload []byte) Hook {
 	return hook
 }
 
-func (h Hook) Files() []spool.File {
-	if h.HookEventName != "PostToolUse" {
-		return nil
+func (h Hook) Files(spoolDir string) ([]spool.File, error) {
+	in := h.input()
+	if h.ToolName == "Bash" {
+		return h.bashFiles(spoolDir, in.Command)
 	}
-	var in toolInput
-	if err := json.Unmarshal(h.ToolInput, &in); err != nil {
-		return nil
+	if h.HookEventName != "PostToolUse" {
+		return nil, nil
 	}
 	switch h.ToolName {
-	case "Bash":
-		return bashFiles(in.Command, h.Cwd)
 	case "Read":
-		return fileSnapshot(h.Cwd, in.FilePath)
+		return fileSnapshot(h.Cwd, in.FilePath), nil
 	case "NotebookRead":
-		return fileSnapshot(h.Cwd, in.NotebookPath)
+		return fileSnapshot(h.Cwd, in.NotebookPath), nil
 	default:
-		return nil
+		return nil, nil
+	}
+}
+
+func (h Hook) input() toolInput {
+	var in toolInput
+	if json.Unmarshal(h.ToolInput, &in) != nil {
+		return toolInput{}
+	}
+	return in
+}
+
+func (h Hook) bashFiles(spoolDir, command string) ([]spool.File, error) {
+	if h.ToolUseID == "" {
+		return nil, nil
+	}
+	switch h.HookEventName {
+	case "PreToolUse":
+		if err := spool.SaveStartCwd(spoolDir, h.SessionID, h.ToolUseID, h.Cwd); err != nil {
+			return nil, fmt.Errorf("bash start cwd: %w", err)
+		}
+		return nil, nil
+	case "PostToolUse":
+		startCwd, ok := spool.TakeStartCwd(spoolDir, h.SessionID, h.ToolUseID)
+		if !ok {
+			return nil, nil
+		}
+		return commandFiles(command, startCwd), nil
+	default:
+		return nil, nil
 	}
 }
 
@@ -64,7 +93,7 @@ func fileSnapshot(cwd, path string) []spool.File {
 	return []spool.File{Snapshot(Absolute(cwd, path))}
 }
 
-func bashFiles(command, cwd string) []spool.File {
+func commandFiles(command, cwd string) []spool.File {
 	var files []spool.File
 	for _, read := range shellread.Analyze(command, cwd).Reads {
 		if !read.Listing {

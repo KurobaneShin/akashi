@@ -2,6 +2,7 @@ package spool
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 const (
 	FileSuffix = ".json"
 	tmpDirName = "tmp"
+
+	startCwdDirName = "bash-cwd"
 )
 
 type Envelope struct {
@@ -77,4 +80,29 @@ func fileName(capturedAtNs int64) (string, error) {
 		return "", fmt.Errorf("spool name: %w", err)
 	}
 	return fmt.Sprintf("%019d-%d-%s%s", capturedAtNs, os.Getpid(), hex.EncodeToString(suffix[:]), FileSuffix), nil
+}
+
+func startCwdPath(dir, sessionID, toolUseID string) string {
+	key := sha256.Sum256([]byte(sessionID + "\x00" + toolUseID))
+	return filepath.Join(dir, startCwdDirName, hex.EncodeToString(key[:]))
+}
+
+func SaveStartCwd(dir, sessionID, toolUseID, cwd string) error {
+	path := startCwdPath(dir, sessionID, toolUseID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create start cwd dir: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(cwd), 0o600); err != nil {
+		return fmt.Errorf("save start cwd: %w", err)
+	}
+	return nil
+}
+
+func TakeStartCwd(dir, sessionID, toolUseID string) (string, bool) {
+	path := startCwdPath(dir, sessionID, toolUseID)
+	cwd, err := os.ReadFile(path) //nolint:gosec // path is the spool dir plus a hex digest
+	if err != nil || os.Remove(path) != nil {
+		return "", false
+	}
+	return string(cwd), true
 }

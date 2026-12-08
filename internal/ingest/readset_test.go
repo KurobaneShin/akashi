@@ -105,3 +105,25 @@ func TestFileReadAndListingOfTheSamePathKeepBothEntries(t *testing.T) {
 		t.Fatal("listing entry missing or without the output hash")
 	}
 }
+
+func TestBashWithoutPreToolUseMarksTheSessionIncomplete(t *testing.T) {
+	db := openStore(t)
+	spoolDir := t.TempDir()
+	appendEvent(t, spoolDir, hookEvent{
+		agent: "claude", SessionID: "s1", Cwd: "/repo/sub", HookEventName: "PostToolUse", ToolName: "Bash", ToolUseID: "t1",
+		ToolInput: map[string]any{"command": "cd sub && cat x"}, ToolResponse: map[string]any{"stdout": "x\n"},
+	}, time.Now())
+	if _, err := ingest.Run(t.Context(), db, spoolDir, ingest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	var incomplete bool
+	var reads int
+	err := db.QueryRowContext(t.Context(),
+		"select read_set_incomplete, (select count(*) from read_set) from sessions where id = 's1'").Scan(&incomplete, &reads)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !incomplete || reads != 0 {
+		t.Fatalf("read_set_incomplete %v with %d read(s); want incomplete and no guessed paths", incomplete, reads)
+	}
+}

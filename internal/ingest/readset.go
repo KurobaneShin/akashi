@@ -51,11 +51,11 @@ func fileReadEntry(ctx context.Context, db *sql.DB, ev event) (readEntry, error)
 		return readEntry{}, fmt.Errorf("%w: %s without a path", errMalformed, ev.ToolName)
 	}
 	path := capture.Absolute(ev.Cwd, in.target())
-	readNotBefore, err := preToolUseTime(ctx, db, ev)
-	if err != nil {
-		return readEntry{}, err
+	pre, err := preToolUse(ctx, db, ev)
+	if err != nil || pre == nil {
+		return readEntry{path: path}, err
 	}
-	return readEntry{path: path, contentHash: hookHash(ev.files, path, readNotBefore)}, nil
+	return readEntry{path: path, contentHash: hookHash(ev.files, path, &pre.at)}, nil
 }
 
 func searchEntry(ev event) (readEntry, error) {
@@ -110,23 +110,23 @@ func bashEntries(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, 
 	if err := json.Unmarshal(ev.ToolInput, &in); err != nil {
 		return nil, false, fmt.Errorf("%w: Bash input: %w", errMalformed, err)
 	}
-	analysis := shellread.Analyze(in.Command, ev.Cwd)
 	if ev.HookEventName != "PostToolUse" {
-		return nil, analysis.Incomplete, nil
+		return nil, shellread.Analyze(in.Command, ev.Cwd).Incomplete, nil
 	}
-	readNotBefore, err := preToolUseTime(ctx, db, ev)
-	if err != nil {
-		return nil, false, err
+	pre, err := preToolUse(ctx, db, ev)
+	if err != nil || pre == nil {
+		return nil, true, err
 	}
-	query := string(ev.ToolInput)
+	analysis := shellread.Analyze(in.Command, pre.cwd)
 	seen := responseHash(ev.ToolName, ev.ToolResponse)
+	query := string(ev.ToolInput)
 	entries := make([]readEntry, 0, len(analysis.Reads))
 	for _, read := range analysis.Reads {
 		if read.Listing || isDir(ev.files, read.Path) {
 			entries = append(entries, readEntry{path: read.Path, query: &query, contentHash: seen})
 			continue
 		}
-		entries = append(entries, readEntry{path: read.Path, contentHash: hookHash(ev.files, read.Path, readNotBefore)})
+		entries = append(entries, readEntry{path: read.Path, contentHash: hookHash(ev.files, read.Path, &pre.at)})
 	}
 	return entries, analysis.Incomplete, nil
 }
@@ -151,17 +151,22 @@ func hookHash(files []spool.File, path string, readNotBefore *time.Time) []byte 
 	return nil
 }
 
-func preToolUseTime(ctx context.Context, db *sql.DB, ev event) (*time.Time, error) {
+type preToolUseEvent struct {
+	at  time.Time
+	cwd string
+}
+
+func preToolUse(ctx context.Context, db *sql.DB, ev event) (*preToolUseEvent, error) {
 	var ns int64
+	var cwd string
 	err := db.QueryRowContext(ctx,
-		`select captured_at_ns from events where session_id = ? and tool_use_id = ? and hook_event = 'PreToolUse'`,
-		ev.SessionID, ev.ToolUseID).Scan(&ns)
+		`select captured_at_ns, cwd from events where session_id = ? and tool_use_id = ? and hook_event = 'PreToolUse'`,
+		ev.SessionID, ev.ToolUseID).Scan(&ns, &cwd)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("find PreToolUse: %w", err)
 	}
-	at := time.Unix(0, ns)
-	return &at, nil
+	return &preToolUseEvent{at: time.Unix(0, ns), cwd: cwd}, nil
 }

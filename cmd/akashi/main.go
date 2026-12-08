@@ -84,11 +84,19 @@ func runHook(args []string) error {
 	if hook.HookEventName == "Stop" {
 		return startBackgroundIngest(home)
 	}
-	env := spool.Envelope{Agent: args[0], CapturedAtNs: capturedAt.UnixNano(), Files: hook.Files(), Payload: payload}
-	if err := spool.Append(filepath.Join(home, "spool"), env); err != nil {
-		return fmt.Errorf("spool: %w", err)
+	return spoolEvent(filepath.Join(home, "spool"), spool.Envelope{Agent: args[0], CapturedAtNs: capturedAt.UnixNano(), Payload: payload}, hook)
+}
+
+func spoolEvent(spoolDir string, env spool.Envelope, hook capture.Hook) error {
+	files, filesErr := hook.Files(spoolDir)
+	if filesErr != nil {
+		filesErr = fmt.Errorf("hash reads: %w", filesErr)
 	}
-	return nil
+	env.Files = files
+	if err := spool.Append(spoolDir, env); err != nil {
+		return errors.Join(fmt.Errorf("spool: %w", err), filesErr)
+	}
+	return filesErr
 }
 
 func startBackgroundIngest(home string) error {
