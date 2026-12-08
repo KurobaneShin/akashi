@@ -311,6 +311,7 @@ func TestRefused(t *testing.T) {
 		{name: "git grep abbreviated --fil", cmd: "git grep --fil pats", incomplete: true, reason: "unsupported git flag --fil"},
 		{name: "git blame --contents", cmd: "git blame --contents /etc/passwd a", incomplete: true, reason: "unsupported git flag --contents"},
 		{name: "git blame --ignore-revs-file", cmd: "git blame --ignore-revs-file=/x a", incomplete: true, reason: "unsupported git flag --ignore-revs-file"},
+		{name: "git blame -S revs file", cmd: "git blame -S /x a", incomplete: true, reason: "unsupported git flag -S"},
 		{name: "git ls-files --exclude-from", cmd: "git ls-files --exclude-from=/x", incomplete: true, reason: "unsupported git flag --exclude-from"},
 		{name: "git ls-files -X", cmd: "git ls-files -o -X /x", incomplete: true, reason: "unsupported git flag -X"},
 		{name: "git add -p", cmd: "git add -p", incomplete: true, reason: "unsupported git flag -p"},

@@ -15,7 +15,7 @@ func gitReader(sub string) (gitSpec, bool) {
 	case grepName:
 		return gitSpec{"Of", append(common, "file")}, true
 	case "blame":
-		return gitSpec{"O", append(common, "contents", "ignore-revs-file")}, true
+		return gitSpec{"OS", append(common, "contents", "ignore-revs-file")}, true
 	case "ls-files":
 		return gitSpec{"OX", append(common, "exclude-from")}, true
 	default:
