@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func TestEveryToolEntersTheReadSetOrMarksTheSessionIncomplete(t *testing.T) {
 		{
 			name: "edit hashes the file after the edit", tool: "Edit",
 			input: map[string]any{"file_path": "e.txt", "old_string": "two", "new_string": "three"}, response: edit("one\ntwo\n", "two", "three", false),
-			wantPath: "/repo/e.txt", wantHash: hashOf("one\nthree\n"),
+			wantPath: filepath.Join("/repo", "e.txt"), wantHash: hashOf("one\nthree\n"),
 		},
 		{
 			name: "edit with replace_all", tool: "Edit",
