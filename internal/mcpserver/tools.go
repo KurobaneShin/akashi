@@ -58,7 +58,8 @@ func (s *Server) recall(ctx context.Context, req *mcp.CallToolRequest, args reca
 	if err != nil {
 		return nil, nil, err
 	}
-	in := claims.RecallInput{SessionID: ref.SessionID, Project: s.projectID(ctx, cwd), Query: args.Query, Limit: args.Limit}
+	repo := s.project(ctx, cwd)
+	in := claims.RecallInput{SessionID: ref.SessionID, Project: repo.ID, Root: repo.Root, Query: args.Query, Limit: args.Limit}
 	checked, err := s.Store.Recall(ctx, in)
 	if err != nil {
 		return nil, nil, fmt.Errorf("recall: %w", err)

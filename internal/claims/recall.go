@@ -19,6 +19,7 @@ const (
 type RecallInput struct {
 	SessionID string
 	Project   string
+	Root      string
 	Query     string
 	Limit     int
 }
@@ -41,7 +42,7 @@ func (s Store) Recall(ctx context.Context, in RecallInput) ([]Checked, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := loadAnchors(ctx, s.DB, found); err != nil {
+	if err := loadAnchors(ctx, s.DB, found, in.Root); err != nil {
 		return nil, err
 	}
 	files := fileCache{}
@@ -101,7 +102,7 @@ func candidates(ctx context.Context, db *sql.DB, in RecallInput, match string) (
 	return found, nil
 }
 
-func loadAnchors(ctx context.Context, db *sql.DB, found []Claim) error {
+func loadAnchors(ctx context.Context, db *sql.DB, found []Claim, root string) error {
 	if len(found) == 0 {
 		return nil
 	}
@@ -127,6 +128,7 @@ from anchors where claim_id in (select value from json_each(?))`, string(idList)
 		if err := rows.Scan(&id, &a.Kind, &a.Path, &a.StartLine, &a.EndLine, &a.ContentHash); err != nil {
 			return fmt.Errorf("anchors: %w", err)
 		}
+		a.Path = inCheckout(root, a.Path)
 		byID[id].Anchors = append(byID[id].Anchors, a)
 	}
 	if err := rows.Err(); err != nil {

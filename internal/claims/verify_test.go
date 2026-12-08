@@ -1,6 +1,7 @@
 package claims
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"os"
 	"path/filepath"
@@ -55,11 +56,11 @@ func TestVerifyFailsClosed(t *testing.T) {
 }
 
 func TestFTSQueryQuotesEveryTermOnce(t *testing.T) {
-	cases := map[string]string{
+	cases := map[string]string{ //nolint:gosec // FTS query fixtures, not credentials
 		`token "validation" OR -x`: `"token" OR "validation" OR "or" OR "x"`,
-		"Token token TOKEN":         `"token"`,
-		"ação_válida":               `"ação" OR "válida"`,
-		"  ** ":                     "",
+		"Token token TOKEN":        `"token"`,
+		"ação_válida":              `"ação" OR "válida"`,
+		"  ** ":                    "",
 	}
 	for query, want := range cases {
 		if got := ftsQuery(query); got != want {
@@ -70,7 +71,7 @@ func TestFTSQueryQuotesEveryTermOnce(t *testing.T) {
 
 func TestHashLinesCountsTheLastLineWithoutNewline(t *testing.T) {
 	content := []byte("a\nb\nc")
-	if got, ok := hashLines(content, 3, 3); !ok || string(got) != string(sum("c")) {
+	if got, ok := hashLines(content, 3, 3); !ok || !bytes.Equal(got, sum("c")) {
 		t.Fatalf("line 3: %x %v", got, ok)
 	}
 	if _, ok := hashLines(content, 2, 4); ok {

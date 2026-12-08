@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/KurobaneShin/akashi/internal/capture"
@@ -86,10 +87,11 @@ func (s Store) Remember(ctx context.Context, in RememberInput) (Claim, error) {
 		return Claim{}, err
 	}
 	repo := project.Resolve(ctx, c.cwd)
+	anchors = relativeTo(repo.Root, append(anchors, cited...))
 	claim := Claim{
 		ID: newID(), Project: repo.ID, SessionID: c.sessionID, Agent: c.agent, TrustLevel: AgentTrustLevel,
 		Kind: in.Kind, Body: in.Text, WriterTrust: c.writerTrust, ReadSetIncomplete: c.readSetIncomplete,
-		Commit: repo.Commit, ValidAt: time.Now().UTC(), Anchors: append(anchors, cited...),
+		Commit: repo.Commit, ValidAt: time.Now().UTC(), Anchors: anchors,
 	}
 	path, err := writeMarkdown(s.Dir, claim)
 	if err != nil {
@@ -211,4 +213,26 @@ func (s Store) Caller(ctx context.Context, toolUseID string) (Caller, error) {
 		return Caller{}, err
 	}
 	return Caller{SessionID: c.sessionID, Cwd: c.cwd}, nil
+}
+
+func relativeTo(root string, anchors []Anchor) []Anchor {
+	for i := range anchors {
+		path := anchors[i].Path
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			continue
+		}
+		anchors[i].Path = filepath.ToSlash(rel)
+	}
+	return anchors
+}
+
+func inCheckout(root, path string) string {
+	if filepath.IsAbs(path) || strings.HasPrefix(path, "/") {
+		return path
+	}
+	return filepath.Join(root, filepath.FromSlash(path))
 }

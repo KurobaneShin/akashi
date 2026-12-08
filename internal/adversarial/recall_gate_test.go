@@ -190,3 +190,25 @@ func TestServedHintMarksTheReaderIncomplete(t *testing.T) {
 		t.Fatalf("reader read_set_incomplete %v (err %v), want true after a served hint", incomplete, err)
 	}
 }
+
+func TestClaimIsVerifiedAgainstTheReadersCheckout(t *testing.T) {
+	k := newKnowledge(t, config.Serve)
+	k.repo.git("remote", "add", "origin", "git@github.com:example/auth.git")
+	clone := func(auth string) *gitRepo {
+		r := newRepo(t)
+		r.git("remote", "add", "origin", "https://github.com/example/auth.git")
+		r.commit(map[string]string{"auth.go": auth}, time.Now().Add(-time.Hour))
+		return r
+	}
+	same := clone("package auth\n\nfunc ValidateToken(t string) bool { return len(t) == 32 }\n")
+	diverged := clone("package auth\n\nfunc ValidateToken(t string) bool { return true }\n")
+	writer := k.w.session("writer", k.repo.dir)
+	k.readAuth(writer)
+	k.rememberToken(writer, "local")
+	if out := k.recallToken(k.w.session("same", same.dir)); !servedValid(out) {
+		t.Fatalf("checkout with the same files did not get the claim as valid:\n%s", out)
+	}
+	if out := k.recallToken(k.w.session("diverged", diverged.dir)); strings.Contains(out, tokenClaim) {
+		t.Fatalf("checkout whose auth.go differs got the claim:\n%s", out)
+	}
+}
