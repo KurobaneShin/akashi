@@ -1,0 +1,182 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - cyclop
+    - dupl
+    - err113
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - forcetypeassert
+    - funlen
+    - gochecknoglobals
+    - gochecknoinits
+    - goconst
+    - gocognit
+    - gocritic
+    - gosec
+    - intrange
+    - makezero
+    - misspell
+    - nakedret
+    - nestif
+    - nilerr
+    - nilnesserr
+    - noctx
+    - nolintlint
+    - perfsprint
+    - prealloc
+    - predeclared
+    - reassign
+    - recvcheck
+    - revive
+    - rowserrcheck
+    - sloglint
+    - sqlclosecheck
+    - thelper
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - wrapcheck
+
+  settings:
+    cyclop:
+      max-complexity: 8
+      package-average: 5.0
+    gocognit:
+      min-complexity: 10
+    funlen:
+      lines: 40
+      statements: 25
+    nestif:
+      min-complexity: 4
+    dupl:
+      threshold: 100
+    exhaustive:
+      default-signifies-exhaustive: true
+    misspell:
+      locale: US
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
+    sloglint:
+      no-mixed-args: true
+      kv-only: false
+      attr-only: true
+      no-global: all
+      context: scope
+      static-msg: true
+      key-naming-case: snake
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
+        - style
+      disabled-checks:
+        - hugeParam
+        - ifElseChain
+    revive:
+      rules:
+        - name: early-return
+        - name: indent-error-flow
+        - name: superfluous-else
+        - name: if-return
+        - name: unnecessary-stmt
+        - name: identical-branches
+        - name: max-control-nesting
+          arguments: [2]
+        - name: argument-limit
+          arguments: [4]
+        - name: function-result-limit
+          arguments: [3]
+        - name: file-length-limit
+          arguments:
+            - max: 400
+              skipComments: false
+              skipBlankLines: false
+        - name: flag-parameter
+        - name: modifies-parameter
+        - name: modifies-value-receiver
+        - name: confusing-results
+        - name: bare-return
+        - name: import-shadowing
+        - name: redefines-builtin-id
+        - name: unexported-naming
+        - name: var-declaration
+        - name: unused-parameter
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: unreachable-code
+        - name: deep-exit
+        - name: empty-block
+        - name: defer
+        - name: datarace
+        - name: waitgroup-by-value
+        - name: range-val-address
+        - name: time-equal
+        - name: string-of-int
+        - name: optimize-operands-order
+        - name: use-any
+
+  exclusions:
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters:
+          - containedctx
+          - contextcheck
+          - cyclop
+          - dupl
+          - errname
+          - forcetypeassert
+          - funlen
+          - gocognit
+          - goconst
+          - nestif
+          - unparam
+      - path: _test\.go
+        linters:
+          - revive
+        text: "flag-parameter|unused-parameter"
+      - path: _test\.go
+        linters:
+          - gosec
+        text: "G204|G304|G703"
+      - path: ^cmd/
+        linters:
+          - funlen
+      - path: ^cmd/
+        linters:
+          - cyclop
+        text: average complexity
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/KurobaneShin/akashi
