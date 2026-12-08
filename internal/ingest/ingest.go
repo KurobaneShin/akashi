@@ -155,11 +155,8 @@ func decode(raw []byte) (event, error) {
 	if err := json.Unmarshal(env.Payload, &ev); err != nil {
 		return event{}, fmt.Errorf("%w: %w", errMalformed, err)
 	}
-	if ev.SessionID == "" || ev.HookEventName == "" || (env.Agent != "claude" && env.Agent != "codex") {
-		return event{}, fmt.Errorf("%w: missing session, hook event or agent", errMalformed)
-	}
-	if ev.ToolUseID == "" {
-		return event{}, errMissingToolUseID
+	if err := ev.validate(env.Agent); err != nil {
+		return event{}, err
 	}
 	ev.agent = agentOf(env)
 	if ev.agent == "grok" {
@@ -168,6 +165,16 @@ func decode(raw []byte) (event, error) {
 	ev.capturedAtNs = env.CapturedAtNs
 	ev.files = env.Files
 	return ev, nil
+}
+
+func (ev event) validate(agent string) error {
+	if ev.SessionID == "" || ev.HookEventName == "" || (agent != "claude" && agent != "codex") {
+		return fmt.Errorf("%w: missing session, hook event or agent", errMalformed)
+	}
+	if ev.ToolUseID == "" {
+		return errMissingToolUseID
+	}
+	return nil
 }
 
 func agentOf(env spool.Envelope) string {
