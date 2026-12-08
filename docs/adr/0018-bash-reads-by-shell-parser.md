@@ -10,7 +10,7 @@ In 546 hiraishin jobs, about 68% of 5,377 Bash calls were exploration (`grep`, `
 ## Decision
 
 - `internal/shellread` parses the command with `mvdan.cc/sh/v3/syntax` and accepts a safe subset: `cat`, `head`, `tail`, `sed -n` with print-only scripts, `rg`/`grep` with literal paths and known flags, and `ls`, including in pipelines and `;`/`&&`/`||` lists. Stdin-only filters (`wc`, `cut`, `sort`, `uniq`, `tr`) without file operands, `echo`, output redirects and literal here-documents are accepted because they read no file.
-- Relative paths resolve against the event's `cwd`. `cd` with one literal argument is followed; any other `cd` makes the session incomplete. A relative path after a `cd` whose failure is not guarded by `&&` (`cd a; cat b`, `cd a || cat b`) is incomplete, because a failed `cd` leaves the old directory.
+- Relative paths resolve against the event's `cwd`. `cd` with one literal argument is followed; any other `cd` makes the session incomplete. A relative path after a `cd` whose failure is not guarded by `&&` (`cd a; cat b`, `cd a || cat b`) is incomplete, because a failed `cd` leaves the old directory. A `cd` anywhere inside an `||` list is incomplete, because it may not run.
 - A read operand with a `..` component is incomplete: the kernel resolves `link/..` through the symlink, the parser cannot.
 - A literal file operand is hashed in the hook as for `Read` ([0016](0016-hash-reads-in-the-hook.md)). A directory searched by `rg`/`grep`, and any `ls` operand, is recorded with the SHA-256 of the tool response, as for `Grep`.
 - Any other command that could read (expansion, variable, subshell, command substitution, glob, script, unknown command or flag) sets `sessions.read_set_incomplete`, which never goes back to 0.

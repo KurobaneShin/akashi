@@ -115,6 +115,7 @@ func runCd(a *analyzer, p *parsed, ps pos) {
 	if dir, ok := a.resolve(p.operands[0]); ok {
 		a.cwd = dir
 		a.cwdUncertain = true
+		a.cds++
 	}
 }
 

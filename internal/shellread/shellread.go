@@ -29,6 +29,7 @@ type analyzer struct {
 	res          Result
 	cwd          string
 	cwdUncertain bool
+	cds          int
 	seen         map[Read]bool
 	cmds         map[string]spec
 }
@@ -126,8 +127,12 @@ func (a *analyzer) binary(b *syntax.BinaryCmd, ps pos) {
 		a.stmt(b.Y, ps)
 		a.cwdUncertain = a.cwdUncertain || cdInX
 	case syntax.OrStmt:
+		cds := a.cds
 		a.stmt(b.X, ps)
 		a.stmt(b.Y, ps)
+		if a.cds != cds {
+			a.fail("cd inside || may not run")
+		}
 	case syntax.Pipe, syntax.PipeAll:
 		a.stmt(b.X, pos{first: ps.first, piped: true})
 		a.stmt(b.Y, pos{piped: true})
