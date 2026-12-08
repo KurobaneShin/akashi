@@ -8,6 +8,7 @@ import (
 
 	"github.com/KurobaneShin/akashi/internal/claims"
 	"github.com/KurobaneShin/akashi/internal/config"
+	"github.com/KurobaneShin/akashi/internal/project"
 )
 
 const rememberDescription = `Store one claim about this repository for later sessions.
@@ -32,7 +33,7 @@ type rememberArgs struct {
 
 type recallArgs struct {
 	Query string `json:"query" jsonschema:"words to search for"`
-	Limit int    `json:"limit,omitempty" jsonschema:"maximum claims to check, default 5, at most 20"`
+	Limit int    `json:"limit,omitempty" jsonschema:"maximum claims to serve, default 5, at most 20"`
 }
 
 func (s *Server) remember(ctx context.Context, req *mcp.CallToolRequest, args rememberArgs) (*mcp.CallToolResult, any, error) {
@@ -58,7 +59,7 @@ func (s *Server) recall(ctx context.Context, req *mcp.CallToolRequest, args reca
 	if err != nil {
 		return nil, nil, err
 	}
-	repo := s.project(ctx, cwd)
+	repo := project.Resolve(ctx, cwd)
 	in := claims.RecallInput{SessionID: ref.SessionID, Project: repo.ID, Root: repo.Root, Query: args.Query, Limit: args.Limit}
 	checked, err := s.Store.Recall(ctx, in)
 	if err != nil {
@@ -86,8 +87,9 @@ func (s *Server) caller(ctx context.Context, req *mcp.CallToolRequest) (claims.C
 	if err := s.syncSpool(ctx); err != nil {
 		return claims.CallRef{}, "", err
 	}
-	if found, err := s.Store.Caller(ctx, id); err == nil {
-		return claims.CallRef{SessionID: found.SessionID, ToolUseID: id}, found.Cwd, nil
+	found, err := s.Store.Caller(ctx, id)
+	if err != nil {
+		return claims.CallRef{}, "", fmt.Errorf("identify the calling session: %w", err)
 	}
-	return claims.CallRef{}, s.Cwd, nil
+	return claims.CallRef{SessionID: found.SessionID, ToolUseID: id}, found.Cwd, nil
 }

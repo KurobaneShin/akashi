@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -14,7 +13,6 @@ import (
 	"github.com/KurobaneShin/akashi/internal/config"
 	"github.com/KurobaneShin/akashi/internal/filelock"
 	"github.com/KurobaneShin/akashi/internal/ingest"
-	"github.com/KurobaneShin/akashi/internal/project"
 )
 
 const (
@@ -31,8 +29,6 @@ type Server struct {
 	Ingest ingest.Options
 	Store  claims.Store
 	Cwd    string
-
-	projects sync.Map
 }
 
 func (s *Server) MCP() *mcp.Server {
@@ -75,15 +71,4 @@ func (s *Server) syncSpool(ctx context.Context) error {
 		case <-time.After(lockRetry):
 		}
 	}
-}
-
-func (s *Server) project(ctx context.Context, cwd string) project.Identity {
-	if cached, ok := s.projects.Load(cwd); ok {
-		if id, isIdentity := cached.(project.Identity); isIdentity {
-			return id
-		}
-	}
-	id := project.Resolve(ctx, cwd)
-	s.projects.Store(cwd, id)
-	return id
 }
