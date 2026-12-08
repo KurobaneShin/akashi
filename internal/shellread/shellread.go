@@ -3,6 +3,7 @@ package shellread
 import (
 	slashpath "path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -73,6 +74,10 @@ func isAbs(p string) bool {
 }
 
 func (a *analyzer) read(p string, listing bool) {
+	if slices.Contains(strings.Split(filepath.ToSlash(p), "/"), "..") {
+		a.fail("read path with .. may cross a symlink")
+		return
+	}
 	abs, ok := a.resolve(p)
 	if !ok || filepath.ToSlash(abs) == "/dev/null" {
 		return

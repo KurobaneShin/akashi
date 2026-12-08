@@ -46,7 +46,7 @@ func TestAccepted(t *testing.T) {
 	run(t, []testCase{
 		{name: "cat", cmd: "cat a.go", reads: []shellread.Read{f("/repo/a.go")}},
 		{name: "cat flags and stdin dash", cmd: "cat -n - a.go", reads: []shellread.Read{f("/repo/a.go")}},
-		{name: "cat absolute cleaned", cmd: "cat /x/../y/./z.go", reads: []shellread.Read{f("/y/z.go")}},
+		{name: "cat absolute cleaned", cmd: "cat /x/./y//z.go", reads: []shellread.Read{f("/x/y/z.go")}},
 		{name: "dedupe keeps first order", cmd: "cat b a b a", reads: []shellread.Read{f("/repo/b"), f("/repo/a")}},
 		{name: "quoted words", cmd: `cat 'my file.go' "other \"x\".go" a\ b`, reads: []shellread.Read{f("/repo/my file.go"), f(`/repo/other "x".go`), f("/repo/a b")}},
 		{name: "cd then read", cmd: "cd /repo/sub && cat a.go", reads: []shellread.Read{f("/repo/sub/a.go")}},
@@ -145,6 +145,8 @@ func TestRefused(t *testing.T) {
 		{name: "cd two args", cmd: "cd a b", incomplete: true},
 		{name: "cd variable", cmd: "cd $D", incomplete: true},
 		{name: "cd in pipeline", cmd: "cd a | cat b", incomplete: true},
+		{name: "dot-dot in a read path may cross a symlink", cmd: "cat link/../a.go", incomplete: true},
+		{name: "dot-dot in an absolute read path", cmd: "rg x /repo/link/..", incomplete: true},
 		{name: "relative read after cd and ;", cmd: "cd sub; cat a", incomplete: true},
 		{name: "relative read after cd and ||", cmd: "cd sub || cat a", incomplete: true},
 		{name: "relative read after a guarded chain ends", cmd: "cd sub && cat a; cat b", incomplete: true},
