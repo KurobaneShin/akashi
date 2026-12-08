@@ -1,7 +1,10 @@
 package store_test
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/KurobaneShin/akashi/internal/store"
@@ -40,5 +43,37 @@ insert into claims (id, project, session_id, trust_level, claim_kind, body, prod
 values ('c1', '/repo', 's1', 1, 'local', 'tests pass', 'claude', 'local', 'markdown', 'c1.md', 1, 1)`)
 	if err == nil {
 		t.Fatal("level 1 claim from an agent session was accepted")
+	}
+}
+
+func TestOpenCreatesTheExactPathWithURISpecialCharacters(t *testing.T) {
+	for _, dir := range []string{"a#b", "p%41", "q?x", "sp ace", "mixed #%? dir"} {
+		t.Run(dir, func(t *testing.T) {
+			if runtime.GOOS == "windows" && strings.Contains(dir, "?") {
+				t.Skip("windows forbids ? in file names")
+			}
+			root := t.TempDir()
+			path := filepath.Join(root, dir, "akashi.db")
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			db, err := store.Open(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatalf("database not at %s: %v", path, err)
+			}
+			entries, err := os.ReadDir(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 {
+				t.Fatalf("root has %d entries, want only %q", len(entries), dir)
+			}
+		})
 	}
 }
