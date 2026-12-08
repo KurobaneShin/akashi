@@ -163,8 +163,8 @@ func mcpServer(toolName string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	server, _, found := strings.Cut(rest, "__")
-	if !found {
+	server, tool, found := strings.Cut(rest, "__")
+	if !found || tool == "" || strings.Contains(tool, "__") {
 		return "", true
 	}
 	return server, true

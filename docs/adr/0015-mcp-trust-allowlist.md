@@ -17,7 +17,7 @@ Status: Accepted
   ```
 
 - The default is an empty list: every `mcp__*` tool stays `external`.
-- `akashi ingest` decides from the raw tool name: the server is the text between `mcp__` and the next `__`, matched exactly. A name without that separator is `external`.
+- `akashi ingest` decides from the raw tool name `mcp__<server>__<tool>`, matching `<server>` exactly. A name with no tool part, or with a second `__` (a server named `qmd__evil` would otherwise read as `qmd`), is `external`.
 - A config file that does not parse, or has an unknown key, fails the ingest; nothing is recorded with a guessed policy.
 
 ## Consequences

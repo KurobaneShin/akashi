@@ -17,6 +17,8 @@ func TestOnlyAllowlistedMCPServersStayLocal(t *testing.T) {
 		{"mcp__qmd_evil__query", []string{"qmd"}, "external"},
 		{"mcp__evil__qmd__query", []string{"qmd"}, "external"},
 		{"mcp__qmd", []string{"qmd"}, "external"},
+		{"mcp__qmd__", []string{"qmd"}, "external"},
+		{"mcp__qmd__evil__query", []string{"qmd"}, "external"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool, func(t *testing.T) {
