@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,4 +110,61 @@ func readSetByTool(t *testing.T, db *sql.DB) map[string][]byte {
 		t.Fatal(err)
 	}
 	return got
+}
+
+func TestRealCodeModeSessionKeepsTheReadSetComplete(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture was captured with POSIX paths")
+	}
+	files := map[string]string{
+		"sh.txt": "shell-content\n", "t1.txt": "text-one\n", "t2.json": "{\"k\":1}\n", "t3.txt": "l1\nl2\n",
+		"t4.txt": "slice-content\n", "t5.txt": "exists\n", "e.txt": "old line\n", "r.txt": "read-tool\n",
+		"b.txt": "bash-tool\n", "grep.txt": "needle\n", "sub.txt": "subagent-file\n",
+	}
+	for _, tc := range []struct {
+		name          string
+		noFileContent []string
+		reason        string
+	}{
+		{name: "hiraishin shows no file content", noFileContent: []string{"hiraishin"}},
+		{name: "hiraishin unclassified", reason: "mcp server hiraishin may show file content"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := t.TempDir()
+			for name, content := range files {
+				writeOld(t, filepath.Join(project, name), content)
+			}
+			db := openStore(t)
+			spoolDir := replayFixture(t, "testdata/claude-repl", project)
+			opts := ingest.Options{LocalMCPServers: []string{"hiraishin"}, NoFileContentMCPServers: tc.noFileContent}
+			if _, err := ingest.Run(t.Context(), db, spoolDir, opts); err != nil {
+				t.Fatal(err)
+			}
+			var reasons string
+			err := db.QueryRowContext(t.Context(),
+				`select coalesce(group_concat(distinct incomplete_reason), '') from events where incomplete_reason <> ''`).Scan(&reasons)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reasons != tc.reason {
+				t.Fatalf("incomplete reasons %q, want %q", reasons, tc.reason)
+			}
+			got := readSetByTool(t, db)
+			want := map[string]string{
+				"Bash sh.txt": "shell-content\n", "Read t1.txt": "text-one\n", "Read t2.json": "{\"k\":1}\n",
+				"Read t3.txt": "l1\nl2\n", "Read t4.txt": "slice-content\n", "Read t5.txt": "exists\n",
+				"Read e.txt": "old line\n", "Edit e.txt": "new line\n", "Write w.txt": "written\n",
+				"Read r.txt": "read-tool\n", "Bash b.txt": "bash-tool\n", "Read sub.txt": "subagent-file\n",
+			}
+			for key, content := range want {
+				tool, name, _ := strings.Cut(key, " ")
+				if hash := got[tool+" "+filepath.Join(project, name)]; !bytes.Equal(hash, hashOf(content)) {
+					t.Errorf("%s: hash %x, want %x", key, hash, hashOf(content))
+				}
+			}
+			if len(got) != len(want)+2 {
+				t.Errorf("read_set has %d rows, want the %d above plus the Glob and Grep searches: %x", len(got), len(want), got)
+			}
+		})
+	}
 }

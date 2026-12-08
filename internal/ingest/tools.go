@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -30,6 +31,7 @@ type toolClass int
 const (
 	unclassified toolClass = iota
 	showsNoFile
+	container
 	fileRead
 	search
 	fileWrite
@@ -46,6 +48,8 @@ func builtinClass(toolName string) (toolClass, bool) {
 		return search, true
 	case "Write", "Edit", "MultiEdit", "NotebookEdit":
 		return fileWrite, true
+	case "REPL", "Agent", "Task":
+		return container, true
 	case "TodoWrite", "ExitPlanMode", "AskUserQuestion", "KillShell", "ToolSearch", "Poll", akashiRemember, akashiRecall:
 		return showsNoFile, true
 	default:
@@ -69,6 +73,8 @@ func readSet(ctx context.Context, db *sql.DB, ev event, opts Options) ([]readEnt
 		return bashEntries(ctx, db, ev)
 	case showsNoFile:
 		return nil, "", nil
+	case container:
+		return nil, replEscape(ev), nil
 	case fileRead, search, fileWrite:
 		if ev.HookEventName != "PostToolUse" {
 			return nil, "", nil
@@ -78,6 +84,26 @@ func readSet(ctx context.Context, db *sql.DB, ev event, opts Options) ([]readEnt
 	default:
 		return nil, unclassifiedReason(ev.ToolName), nil
 	}
+}
+
+var replOutsideTools = regexp.MustCompile(`\b(fetch|require|eval|Function)\s*\(|\bimport\s*\(|\b(process|Bun|Deno)\.`)
+
+type replInput struct {
+	Code string `json:"code"`
+}
+
+func replEscape(ev event) string {
+	if ev.ToolName != "REPL" {
+		return ""
+	}
+	var in replInput
+	if err := json.Unmarshal(ev.ToolInput, &in); err != nil {
+		return "repl: unreadable input"
+	}
+	if found := replOutsideTools.FindString(in.Code); found != "" {
+		return "repl: code may read outside tool calls: " + found
+	}
+	return ""
 }
 
 func unclassifiedReason(toolName string) string {

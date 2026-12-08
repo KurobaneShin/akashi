@@ -84,7 +84,12 @@ func TestEveryToolEntersTheReadSetOrMarksTheSessionIncomplete(t *testing.T) {
 		{name: "mcp server configured to show no file content", tool: "mcp__hiraishin__hiraishin_status", input: map[string]any{}},
 		{name: "another server named like akashi", tool: "mcp__akashi2__recall", input: map[string]any{}, reason: "mcp server akashi2 may show file content"},
 		{name: "allowlisted local mcp reads files without a path", tool: "mcp__qmd__query", input: map[string]any{}, reason: "mcp server qmd may show file content"},
-		{name: "subagent", tool: "Task", input: map[string]any{}, reason: "unclassified tool Task"},
+		{name: "subagent calls reach the hook with the parent session", tool: "Agent", input: map[string]any{}},
+		{name: "subagent under its former name", tool: "Task", input: map[string]any{}},
+		{name: "code mode calls reach the hook as their own events", tool: "REPL", input: map[string]any{"code": "await $`git fetch -q`; file(p).text()"}},
+		{name: "code mode fetch", tool: "REPL", input: map[string]any{"code": "await fetch('file:///etc/passwd')"}, reason: "repl: code may read outside tool calls: fetch("},
+		{name: "code mode node module", tool: "REPL", input: map[string]any{"code": "const fs = require ('fs')"}, reason: "repl: code may read outside tool calls: require ("},
+		{name: "code mode process", tool: "REPL", input: map[string]any{"code": "process.env.HOME"}, reason: "repl: code may read outside tool calls: process."},
 		{name: "web fetch", tool: "WebFetch", input: map[string]any{}, reason: "unclassified tool WebFetch"},
 		{name: "unknown tool", tool: "Frobnicate", input: map[string]any{}, reason: "unclassified tool Frobnicate"},
 	}
