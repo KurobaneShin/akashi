@@ -33,7 +33,11 @@ func (a *analyzer) literal(w *syntax.Word) (string, bool) {
 
 func startsWithTilde(part syntax.WordPart, index int) bool {
 	lit, ok := part.(*syntax.Lit)
-	return ok && ((index == 0 && strings.HasPrefix(lit.Value, "~")) || strings.Contains(lit.Value, "=~") || strings.Contains(lit.Value, ":~"))
+	if !ok {
+		return false
+	}
+	v := strings.ReplaceAll(lit.Value, "\\\n", "")
+	return (index == 0 && strings.HasPrefix(v, "~")) || strings.Contains(v, "=~") || strings.Contains(v, ":~")
 }
 
 func literalPart(part syntax.WordPart) (string, bool) {

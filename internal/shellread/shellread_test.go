@@ -116,6 +116,7 @@ func TestRefused(t *testing.T) {
 		{name: "tilde", cmd: "cat ~/a", incomplete: true},
 		{name: "tilde after equals", cmd: "echo a=~/x", incomplete: true},
 		{name: "tilde after colon", cmd: "cat a:~/x", incomplete: true},
+		{name: "tilde behind line continuation", cmd: "cat \\\n~/x", incomplete: true},
 		{name: "brace expansion", cmd: "cat {a,b}.go", incomplete: true},
 		{name: "variable", cmd: "cat $F", incomplete: true},
 		{name: "variable in double quotes", cmd: `cat "$F/a"`, incomplete: true},
