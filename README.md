@@ -24,7 +24,7 @@ recall(query) ─────────▶ re-hash every anchor now ─▶ val
                                                     unverifiable served only as a labeled hint
 ```
 
-1. **Capture.** Claude Code and Codex hooks record each tool call. Files read through `Read`, `Grep`, `Glob` and a safe subset of Bash (`cat`, `head`, `tail`, `sed -n`, `rg`, `grep`, `ls`, parsed with a real shell parser) are hashed at read time. Any read akashi cannot account for marks the session `read_set_incomplete`, and its claims are never served as verified.
+1. **Capture.** Claude Code, Codex and Grok Build hooks record each tool call. Files read through `Read`, `Grep`, `Glob` and a safe subset of Bash (`cat`, `head`, `tail`, `sed -n`, `rg`, `grep`, `ls`, read-only `git`, also under `env` and `timeout`, parsed with a real shell parser) are hashed at read time. Any read akashi cannot account for marks the session `read_set_incomplete`, and its claims are never served as verified.
 2. **Remember.** An agent stores a claim with a kind: `local` ("function X checks the token"), `absence` ("nothing else calls X"), `finding` (a reproducible bug) or `hypothesis`. Agents write only the lowest trust level. Only a test akashi ran itself, or a human approval, promotes a claim.
 3. **Recall.** Every candidate is re-checked against the current files before it is returned. A claim of absence depends on the whole repository, so it is never served as verified until a code graph can prove it.
 4. **Quarantine.** A session that used web search, web fetch or an MCP server not on the local allowlist is `external`. Its claims stay visible only to that session until promoted.
@@ -78,12 +78,15 @@ Claude Code (`~/.claude/settings.json`) and Codex (`~/.codex/hooks.json`) use th
 
 The hook appends each tool event to `~/.akashi/spool` (override with `AKASHI_HOME`), with the SHA-256 of any file a `Read` or a safe Bash command read. On `Stop` it starts `akashi ingest` in the background, which moves the spool into `~/.akashi/akashi.db` and records each session's read set and writer trust. Its output goes to `~/.akashi/ingest.log`; `akashi ingest` also runs by hand.
 
-MCP servers whose tools count as local input go in `~/.akashi/config.toml`; every other `mcp__*` tool quarantines the session:
+MCP servers whose tools count as local input go in `~/.akashi/config.toml`; every other `mcp__*` tool quarantines the session. Servers whose tools never show file content (job queues, quotas) go in `no_file_content`, so they do not mark the read set incomplete:
 
 ```toml
 [mcp]
-local = ["qmd", "graphify", "ai-memory"]
+local = ["qmd", "graphify", "ai-memory", "hiraishin"]
+no_file_content = ["hiraishin"]
 ```
+
+`akashi ingest` prints the five most frequent reasons that left a read set incomplete; every event keeps its reason in `events.incomplete_reason`. Grok Build, which runs the same hooks, is recognized from its payload and recorded as agent `grok`.
 
 ## Remember and recall over MCP
 

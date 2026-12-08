@@ -26,3 +26,9 @@
 | [0022](0022-project-identity.md) | Project identity: normalized `origin` remote, else the repository root | Accepted |
 | [0023](0023-shadow-mode-by-default.md) | Shadow mode is the default | Accepted |
 | [0024](0024-verification-at-read-time.md) | Verification at read time | Accepted |
+| [0025](0025-incompleteness-reason-per-event.md) | Each event records why it leaves the read set incomplete; schema v2 migrates v1 | Accepted |
+| [0026](0026-containers-of-hooked-calls.md) | REPL, Poll and subagents are containers: their I/O arrives as hooked calls | Accepted |
+| [0027](0027-bash-wrappers-and-read-only-git.md) | Bash: unwrap `env`, `timeout` and assignments; read-only `git` as a search | Accepted |
+| [0028](0028-mcp-servers-without-file-content.md) | `[mcp] no_file_content`: servers whose tools show no file content | Accepted |
+| [0029](0029-grok-build-events.md) | Grok Build events: detected by payload, mapped onto the existing classes | Accepted |
+| [0030](0030-claim-completeness-up-to-remember.md) | A claim's completeness covers the events captured before its `remember` | Accepted |
