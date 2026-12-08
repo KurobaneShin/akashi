@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/KurobaneShin/akashi/internal/capture"
@@ -83,4 +86,58 @@ func hookFiles(t *testing.T, payload []byte) []spool.File {
 		t.Fatal(err)
 	}
 	return files
+}
+
+func bashFiles(t *testing.T, dir, command string) []spool.File {
+	t.Helper()
+	spoolDir := t.TempDir()
+	var files []spool.File
+	for _, event := range []string{"PreToolUse", "PostToolUse"} {
+		payload, err := json.Marshal(map[string]any{
+			"session_id": "s1", "cwd": dir, "hook_event_name": event, "tool_name": "Bash",
+			"tool_use_id": "t1", "tool_input": map[string]string{"command": command},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files, err = capture.Decode(payload).Files(spoolDir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return files
+}
+
+func TestBashHashesAtMostTheFileCapPerEvent(t *testing.T) {
+	dir := t.TempDir()
+	names := make([]string, capture.MaxFilesPerEvent+8)
+	for i := range names {
+		names[i] = fmt.Sprintf("f%03d", i)
+		writeFile(t, dir, names[i], 10)
+	}
+	files := bashFiles(t, dir, "cat "+strings.Join(names, " "))
+	if len(files) != len(names) {
+		t.Fatalf("%d files, want %d", len(files), len(names))
+	}
+	for i, f := range files {
+		if hashed := f.SHA256 != nil; hashed != (i < capture.MaxFilesPerEvent) {
+			t.Fatalf("file %d hashed=%v; want only the first %d hashed", i, hashed, capture.MaxFilesPerEvent)
+		}
+	}
+}
+
+func TestBashHashesAtMostTheByteCapPerEvent(t *testing.T) {
+	dir := t.TempDir()
+	const mib = 1 << 20
+	sizes := map[string]int{"a": 4 * mib, "b": 3 * mib, "c": 2 * mib, "d": 1 * mib}
+	for name, size := range sizes {
+		writeFile(t, dir, name, size)
+	}
+	files := bashFiles(t, dir, "cat a b c d")
+	got := make([]bool, len(files))
+	for i, f := range files {
+		got[i] = f.SHA256 != nil
+	}
+	if want := []bool{true, true, false, true}; !slices.Equal(got, want) {
+		t.Fatalf("hashed a, b, c, d = %v, want %v under a %d-byte cap", got, want, capture.MaxBytesPerEvent)
+	}
 }

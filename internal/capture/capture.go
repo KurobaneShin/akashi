@@ -14,7 +14,11 @@ import (
 	"github.com/KurobaneShin/akashi/internal/spool"
 )
 
-const MaxHashBytes = 4 << 20
+const (
+	MaxHashBytes     = 4 << 20
+	MaxFilesPerEvent = 32
+	MaxBytesPerEvent = 8 << 20
+)
 
 type Hook struct {
 	SessionID     string          `json:"session_id"`
@@ -94,10 +98,11 @@ func fileSnapshot(cwd, path string) []spool.File {
 }
 
 func commandFiles(command, cwd string) []spool.File {
+	budget := hashBudget{files: MaxFilesPerEvent, bytes: MaxBytesPerEvent}
 	var files []spool.File
 	for _, read := range shellread.Analyze(command, cwd).Reads {
 		if !read.Listing {
-			files = append(files, Snapshot(read.Path))
+			files = append(files, budget.snapshot(read.Path))
 		}
 	}
 	return files
@@ -110,7 +115,21 @@ func Absolute(cwd, p string) string {
 	return filepath.Join(cwd, p)
 }
 
+type hashBudget struct {
+	files int
+	bytes int64
+}
+
 func Snapshot(path string) spool.File {
+	budget := hashBudget{files: 1, bytes: MaxHashBytes}
+	return budget.snapshot(path)
+}
+
+func (b *hashBudget) snapshot(path string) spool.File {
+	if b.files == 0 {
+		return spool.File{Path: path}
+	}
+	b.files--
 	before, err := os.Stat(path)
 	if err != nil {
 		return spool.File{Path: path}
@@ -118,11 +137,16 @@ func Snapshot(path string) spool.File {
 	if before.IsDir() {
 		return spool.File{Path: path, Dir: true}
 	}
-	return spool.File{Path: path, MtimeNs: before.ModTime().UnixNano(), SHA256: hashIfStable(path, before)}
+	file := spool.File{Path: path, MtimeNs: before.ModTime().UnixNano()}
+	if before.Size() <= min(b.bytes, MaxHashBytes) {
+		file.SHA256 = hashIfStable(path, before)
+		b.bytes -= before.Size()
+	}
+	return file
 }
 
 func hashIfStable(path string, before os.FileInfo) []byte {
-	if !before.Mode().IsRegular() || before.Size() > MaxHashBytes {
+	if !before.Mode().IsRegular() {
 		return nil
 	}
 	sum, err := hashFile(path)
