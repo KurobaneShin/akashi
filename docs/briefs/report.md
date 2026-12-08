@@ -7,7 +7,7 @@ Branch: `feat/v0.1-m1`. Date: 2026-12-08.
 - [x] Docs: 11 ADRs (`docs/adr/0001`–`0011`), `architecture.md`, `plan.md`, `prior-art.md`, README
 - [x] Go scaffold: `go.mod` (Go 1.27.4), `.golangci.yml` (shinigami rules minus its depguard project rules), `tools/nocomment`, CI, `AGENTS.md` + `CLAUDE.md` (1349 bytes together)
 - [x] Milestone 1: SQLite core, capture hook, `akashi ingest`, writer trust, read-set test on a real session, hook benchmark
-- [x] Gate, push, draft PR
+- [x] Gate, push, draft PR: https://github.com/KurobaneShin/akashi/pull/1
 
 ## Milestone 1 exit check
 
