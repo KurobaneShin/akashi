@@ -1,6 +1,7 @@
 package shellread
 
 import (
+	slashpath "path"
 	"path/filepath"
 	"strings"
 
@@ -24,10 +25,11 @@ type pos struct {
 }
 
 type analyzer struct {
-	res  Result
-	cwd  string
-	seen map[Read]bool
-	cmds map[string]spec
+	res          Result
+	cwd          string
+	cwdUncertain bool
+	seen         map[Read]bool
+	cmds         map[string]spec
 }
 
 func Analyze(command, cwd string) Result {
@@ -52,19 +54,27 @@ func (a *analyzer) fail(reason string) {
 }
 
 func (a *analyzer) resolve(p string) (string, bool) {
-	if filepath.IsAbs(p) {
+	if isAbs(p) {
 		return filepath.Clean(p), true
 	}
-	if !filepath.IsAbs(a.cwd) {
+	if !isAbs(a.cwd) {
 		a.fail("relative path without absolute cwd")
+		return "", false
+	}
+	if a.cwdUncertain {
+		a.fail("relative path after a cd that may have failed")
 		return "", false
 	}
 	return filepath.Join(a.cwd, p), true
 }
 
+func isAbs(p string) bool {
+	return filepath.IsAbs(p) || slashpath.IsAbs(p)
+}
+
 func (a *analyzer) read(p string, listing bool) {
 	abs, ok := a.resolve(p)
-	if !ok || abs == "/dev/null" {
+	if !ok || filepath.ToSlash(abs) == "/dev/null" {
 		return
 	}
 	r := Read{Path: abs, Listing: listing}
@@ -103,7 +113,14 @@ func (a *analyzer) stmt(st *syntax.Stmt, ps pos) {
 
 func (a *analyzer) binary(b *syntax.BinaryCmd, ps pos) {
 	switch b.Op {
-	case syntax.AndStmt, syntax.OrStmt:
+	case syntax.AndStmt:
+		before := a.cwdUncertain
+		a.stmt(b.X, ps)
+		cdInX := a.cwdUncertain && !before
+		a.cwdUncertain = before
+		a.stmt(b.Y, ps)
+		a.cwdUncertain = a.cwdUncertain || cdInX
+	case syntax.OrStmt:
 		a.stmt(b.X, ps)
 		a.stmt(b.Y, ps)
 	case syntax.Pipe, syntax.PipeAll:

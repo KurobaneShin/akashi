@@ -1,15 +1,16 @@
 package shellread_test
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/KurobaneShin/akashi/internal/shellread"
 )
 
-func f(p string) shellread.Read { return shellread.Read{Path: p} }
+func f(p string) shellread.Read { return shellread.Read{Path: filepath.FromSlash(p)} }
 
-func l(p string) shellread.Read { return shellread.Read{Path: p, Listing: true} }
+func l(p string) shellread.Read { return shellread.Read{Path: filepath.FromSlash(p), Listing: true} }
 
 type testCase struct {
 	name       string
@@ -49,7 +50,10 @@ func TestAccepted(t *testing.T) {
 		{name: "dedupe keeps first order", cmd: "cat b a b a", reads: []shellread.Read{f("/repo/b"), f("/repo/a")}},
 		{name: "quoted words", cmd: `cat 'my file.go' "other \"x\".go" a\ b`, reads: []shellread.Read{f("/repo/my file.go"), f(`/repo/other "x".go`), f("/repo/a b")}},
 		{name: "cd then read", cmd: "cd /repo/sub && cat a.go", reads: []shellread.Read{f("/repo/sub/a.go")}},
-		{name: "cd relative chain", cmd: "cd sub; cd .. ; cat a", reads: []shellread.Read{f("/repo/a")}},
+		{name: "cd relative chain", cmd: "cd sub && cd .. && cat a", reads: []shellread.Read{f("/repo/a")}},
+		{name: "cd as the last statement", cmd: "cat a; cd sub", reads: []shellread.Read{f("/repo/a")}},
+		{name: "absolute path after an unguarded cd", cmd: "cd sub; cat /repo/a", reads: []shellread.Read{f("/repo/a")}},
+		{name: "cd guards a nested && chain", cmd: "cd /repo/sub && cat a && cat b", reads: []shellread.Read{f("/repo/sub/a"), f("/repo/sub/b")}},
 		{name: "head -n", cmd: "head -n 5 a; head -n5 b; head -5 c; head --lines=3 d; head -c 10 e; head --bytes 4 g", reads: []shellread.Read{f("/repo/a"), f("/repo/b"), f("/repo/c"), f("/repo/d"), f("/repo/e"), f("/repo/g")}},
 		{name: "tail -f", cmd: "tail -f -n 20 log", reads: []shellread.Read{f("/repo/log")}},
 		{name: "tail plus offset", cmd: "tail -n +5 a", reads: []shellread.Read{f("/repo/a")}},
@@ -141,6 +145,10 @@ func TestRefused(t *testing.T) {
 		{name: "cd two args", cmd: "cd a b", incomplete: true},
 		{name: "cd variable", cmd: "cd $D", incomplete: true},
 		{name: "cd in pipeline", cmd: "cd a | cat b", incomplete: true},
+		{name: "relative read after cd and ;", cmd: "cd sub; cat a", incomplete: true},
+		{name: "relative read after cd and ||", cmd: "cd sub || cat a", incomplete: true},
+		{name: "relative read after a guarded chain ends", cmd: "cd sub && cat a; cat b", incomplete: true},
+		{name: "cd after cd and ;", cmd: "cd /a; cd b", incomplete: true},
 		{name: "relative path without cwd", cmd: "cat a", cwd: "rel", incomplete: true},
 		{name: "parse error", cmd: "cat 'a", incomplete: true},
 		{name: "sed without -n", cmd: "sed 1,5p a", incomplete: true},
