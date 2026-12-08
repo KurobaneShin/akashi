@@ -10,7 +10,10 @@ import (
 	"github.com/KurobaneShin/akashi/internal/config"
 )
 
-const tokenClaim = "ValidateToken accepts only 32-character tokens"
+const (
+	tokenClaim = "ValidateToken accepts only 32-character tokens"
+	authSource = "package auth\n\nfunc ValidateToken(t string) bool { return len(t) == 32 }\n"
+)
 
 type knowledge struct {
 	w    *world
@@ -22,7 +25,7 @@ func newKnowledge(t *testing.T, mode config.Mode) *knowledge {
 	t.Helper()
 	w := newWorld(t)
 	repo := newRepo(t)
-	repo.commit(map[string]string{"auth.go": "package auth\n\nfunc ValidateToken(t string) bool { return len(t) == 32 }\n"}, time.Now().Add(-time.Hour))
+	repo.commit(map[string]string{"auth.go": authSource}, time.Now().Add(-time.Hour))
 	return &knowledge{w: w, repo: repo, mem: w.memory(mode)}
 }
 
@@ -80,9 +83,15 @@ func TestOtherProjectNeverSeesTheClaim(t *testing.T) {
 	k.readAuth(writer)
 	k.rememberToken(writer, "local")
 	other := newRepo(t)
-	other.commit(map[string]string{"auth.go": "package auth\n"}, time.Now().Add(-time.Hour))
+	other.commit(map[string]string{"auth.go": authSource}, time.Now().Add(-time.Hour))
 	if out := k.recallToken(k.w.session("elsewhere", other.dir)); strings.Contains(out, tokenClaim) {
 		t.Fatalf("claim of another project was returned:\n%s", out)
+	}
+	var candidates int
+	err := k.w.db.QueryRowContext(t.Context(),
+		"select count(*) from recall_log where session_id = 'elsewhere' and claim_id is not null").Scan(&candidates)
+	if err != nil || candidates != 0 {
+		t.Fatalf("%d candidate(s) from another project reached verification (err %v)", candidates, err)
 	}
 }
 
@@ -200,7 +209,7 @@ func TestClaimIsVerifiedAgainstTheReadersCheckout(t *testing.T) {
 		r.commit(map[string]string{"auth.go": auth}, time.Now().Add(-time.Hour))
 		return r
 	}
-	same := clone("package auth\n\nfunc ValidateToken(t string) bool { return len(t) == 32 }\n")
+	same := clone(authSource)
 	diverged := clone("package auth\n\nfunc ValidateToken(t string) bool { return true }\n")
 	writer := k.w.session("writer", k.repo.dir)
 	k.readAuth(writer)
