@@ -27,9 +27,8 @@ const schemaVersion = 2
 var (
 	errNewerSchema    = errors.New("database schema is newer than this binary")
 	errClaimsNotEmpty = errors.New("schema v1 claims tables hold rows; move the database aside and start a new one")
+	errForeignKeys    = errors.New("migration left foreign key violations")
 )
-
-var oldClaimTables = []string{"verdicts", "evidence", "anchors", "claims"}
 
 const connParams = "_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"
 
@@ -120,13 +119,13 @@ func v1ToV2(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("check foreign keys: %w", err)
 	}
 	if violations > 0 {
-		return fmt.Errorf("migration left %d foreign key violations", violations)
+		return fmt.Errorf("%w: %d", errForeignKeys, violations)
 	}
 	return setVersion(ctx, tx)
 }
 
 func replaceOldClaimTables(ctx context.Context, tx *sql.Tx) error {
-	for _, table := range oldClaimTables {
+	for _, table := range []string{"verdicts", "evidence", "anchors", "claims"} {
 		var rows int
 		if err := tx.QueryRowContext(ctx, "select count(*) from "+table).Scan(&rows); err != nil {
 			return fmt.Errorf("count %s: %w", table, err)

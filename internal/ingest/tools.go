@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/KurobaneShin/akashi/internal/capture"
@@ -24,28 +25,73 @@ type editResult struct {
 	ReplaceAll   bool    `json:"replaceAll"`
 }
 
-func readSet(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, error) {
-	switch ev.ToolName {
+type toolClass int
+
+const (
+	unclassified toolClass = iota
+	showsNoFile
+	fileRead
+	search
+	fileWrite
+	shell
+)
+
+func builtinClass(toolName string) (toolClass, bool) {
+	switch toolName {
 	case "Bash":
-		return bashEntries(ctx, db, ev)
-	case "TodoWrite", "ExitPlanMode", "AskUserQuestion", "KillShell", "ToolSearch", akashiRemember, akashiRecall:
-		return nil, false, nil
-	case "Read", "NotebookRead", "Grep", "Glob", "Write", "Edit", "MultiEdit", "NotebookEdit":
-		if ev.HookEventName != "PostToolUse" {
-			return nil, false, nil
-		}
-		entry, err := postToolEntry(ctx, db, ev)
-		return []readEntry{entry}, false, err
+		return shell, true
+	case "Read", "NotebookRead":
+		return fileRead, true
+	case "Grep", "Glob":
+		return search, true
+	case "Write", "Edit", "MultiEdit", "NotebookEdit":
+		return fileWrite, true
+	case "TodoWrite", "ExitPlanMode", "AskUserQuestion", "KillShell", "ToolSearch", "Poll", akashiRemember, akashiRecall:
+		return showsNoFile, true
 	default:
-		return nil, true, nil
+		return unclassified, false
 	}
 }
 
-func postToolEntry(ctx context.Context, db *sql.DB, ev event) (readEntry, error) {
-	switch ev.ToolName {
-	case "Read", "NotebookRead":
+func (o Options) classify(toolName string) toolClass {
+	if class, ok := builtinClass(toolName); ok {
+		return class
+	}
+	if server, ok := mcpServer(toolName); ok && slices.Contains(o.NoFileContentMCPServers, server) {
+		return showsNoFile
+	}
+	return unclassified
+}
+
+func readSet(ctx context.Context, db *sql.DB, ev event, opts Options) ([]readEntry, string, error) {
+	switch class := opts.classify(ev.ToolName); class {
+	case shell:
+		return bashEntries(ctx, db, ev)
+	case showsNoFile:
+		return nil, "", nil
+	case fileRead, search, fileWrite:
+		if ev.HookEventName != "PostToolUse" {
+			return nil, "", nil
+		}
+		entry, err := postToolEntry(ctx, db, ev, class)
+		return []readEntry{entry}, "", err
+	default:
+		return nil, unclassifiedReason(ev.ToolName), nil
+	}
+}
+
+func unclassifiedReason(toolName string) string {
+	if server, ok := mcpServer(toolName); ok {
+		return "mcp server " + server + " may show file content"
+	}
+	return "unclassified tool " + toolName
+}
+
+func postToolEntry(ctx context.Context, db *sql.DB, ev event, class toolClass) (readEntry, error) {
+	switch class {
+	case fileRead:
 		return fileReadEntry(ctx, db, ev)
-	case "Grep", "Glob":
+	case search:
 		return searchEntry(ev)
 	default:
 		return writtenEntry(ev)

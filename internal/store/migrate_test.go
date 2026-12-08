@@ -16,7 +16,7 @@ insert into read_set (session_id, tool_use_id, tool, path, kind, content_hash) v
 
 func v1Database(t *testing.T, schemaFile, extra string) string {
 	t.Helper()
-	schema, err := os.ReadFile(filepath.Join("testdata", schemaFile))
+	schema, err := os.ReadFile(filepath.Join("testdata", schemaFile)) //nolint:gosec // fixed testdata names
 	if err != nil {
 		t.Fatal(err)
 	}

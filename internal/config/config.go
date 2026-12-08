@@ -22,7 +22,8 @@ type Config struct {
 }
 
 type MCP struct {
-	Local []string `toml:"local"`
+	Local         []string `toml:"local"`
+	NoFileContent []string `toml:"no_file_content"`
 }
 
 var (

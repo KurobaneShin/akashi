@@ -22,14 +22,16 @@ var (
 )
 
 type Options struct {
-	LocalMCPServers []string
-	afterList       func()
+	LocalMCPServers         []string
+	NoFileContentMCPServers []string
+	afterList               func()
 }
 
 type Stats struct {
 	Ingested         int
 	Rejected         int
 	MissingToolUseID int
+	Incomplete       map[string]int
 }
 
 type event struct {
@@ -55,7 +57,7 @@ type spoolRun struct {
 }
 
 func Run(ctx context.Context, db *sql.DB, spoolDir string, opts Options) (Stats, error) {
-	run := spoolRun{db: db, spoolDir: spoolDir, opts: opts}
+	run := spoolRun{db: db, spoolDir: spoolDir, opts: opts, stats: Stats{Incomplete: map[string]int{}}}
 	for {
 		found, err := run.pass(ctx)
 		if err != nil || found == 0 {
@@ -129,12 +131,18 @@ func (r *spoolRun) ingestFile(ctx context.Context, path, id string) error {
 		return err
 	}
 	ev.id = id
-	reads, incomplete, err := readSet(ctx, r.db, ev)
+	reads, reason, err := readSet(ctx, r.db, ev, r.opts)
 	if err != nil {
 		return err
 	}
-	obs := observed{trust: writerTrust(ev, r.opts.LocalMCPServers), reads: reads, incomplete: incomplete}
-	return record(ctx, r.db, ev, obs)
+	obs := observed{trust: writerTrust(ev, r.opts.LocalMCPServers), reads: reads, incompleteReason: reason}
+	if err := record(ctx, r.db, ev, obs); err != nil {
+		return err
+	}
+	if reason != "" {
+		r.stats.Incomplete[reason]++
+	}
+	return nil
 }
 
 func decode(raw []byte) (event, error) {

@@ -105,17 +105,27 @@ func responseHash(toolName string, response json.RawMessage) []byte {
 	return sum[:]
 }
 
-func bashEntries(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, error) {
+func bashReason(analysis shellread.Result) string {
+	if !analysis.Incomplete {
+		return ""
+	}
+	return "bash: " + analysis.Reason
+}
+
+func bashEntries(ctx context.Context, db *sql.DB, ev event) ([]readEntry, string, error) {
 	var in toolInput
 	if err := json.Unmarshal(ev.ToolInput, &in); err != nil {
-		return nil, false, fmt.Errorf("%w: Bash input: %w", errMalformed, err)
+		return nil, "", fmt.Errorf("%w: Bash input: %w", errMalformed, err)
 	}
 	if ev.HookEventName != "PostToolUse" {
-		return nil, shellread.Analyze(in.Command, ev.Cwd).Incomplete, nil
+		return nil, bashReason(shellread.Analyze(in.Command, ev.Cwd)), nil
 	}
 	pre, err := preToolUse(ctx, db, ev)
-	if err != nil || pre == nil {
-		return nil, true, err
+	if err != nil {
+		return nil, "", err
+	}
+	if pre == nil {
+		return nil, "bash: PostToolUse without PreToolUse", nil
 	}
 	analysis := shellread.Analyze(in.Command, pre.cwd)
 	seen := responseHash(ev.ToolName, ev.ToolResponse)
@@ -128,7 +138,7 @@ func bashEntries(ctx context.Context, db *sql.DB, ev event) ([]readEntry, bool, 
 		}
 		entries = append(entries, readEntry{path: read.Path, contentHash: hookHash(ev.files, read.Path, &pre.at)})
 	}
-	return entries, analysis.Incomplete, nil
+	return entries, bashReason(analysis), nil
 }
 
 func isDir(files []spool.File, path string) bool {
